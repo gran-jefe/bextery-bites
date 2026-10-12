@@ -137,18 +137,32 @@ export function parseContactsCsv(inputText: string): Contact[] {
   if (sampleLine.includes('\t')) delimiter = '\t';
   else if (sampleLine.includes(';') && !sampleLine.includes(',')) delimiter = ';';
 
-  // Parse lines into columns handling quotes
-  const rows = lines.map(line => {
-    const regex = new RegExp(`(?:^|${delimiter})(?:"([^"]*(?:""[^"]*)*)"|([^"${delimiter}]*))`, 'g');
-    const cols: string[] = [];
-    let match;
-    while ((match = regex.exec(line)) !== null) {
-      const val = (match[1] !== undefined ? match[1].replace(/""/g, '"') : match[2] || '').trim();
-      cols.push(val);
-      if (regex.lastIndex >= line.length) break;
+  // Fast, linear character-by-character CSV splitter (never loops infinitely on empty fields)
+  const parseCsvLine = (line: string, delim = delimiter): string[] => {
+    const fields: string[] = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const char = line[i];
+      if (char === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i++; // skip escaped quote
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (char === delim && !inQuotes) {
+        fields.push(current.trim());
+        current = '';
+      } else {
+        current += char;
+      }
     }
-    return cols;
-  });
+    fields.push(current.trim());
+    return fields;
+  };
+
+  const rows = lines.map(line => parseCsvLine(line, delimiter));
 
   if (rows.length === 0) return [];
 
@@ -207,8 +221,9 @@ export function parseContactsCsv(inputText: string): Contact[] {
     // B. Header-guided extraction
     if (!rawPhone && candidatePhoneColIdxs.length > 0) {
       for (const colIdx of candidatePhoneColIdxs) {
-        const val = row[colIdx];
+        let val = row[colIdx];
         if (val && isPhoneLike(val)) {
+          if (val.includes(':::')) val = val.split(':::')[0].trim();
           rawPhone = val;
           break;
         }
@@ -218,20 +233,24 @@ export function parseContactsCsv(inputText: string): Contact[] {
     // C. Fallback: Scan ALL columns in this row for any cell that has a valid phone number
     if (!rawPhone) {
       for (let c = 0; c < row.length; c++) {
-        const val = row[c];
+        let val = row[c];
         if (val && isPhoneLike(val)) {
+          if (val.includes(':::')) val = val.split(':::')[0].trim();
           rawPhone = val;
           break;
         }
       }
     }
 
-    // Name extraction
+    // Skip empty contacts that have no phone number at all
+    if (!rawPhone) return;
+
+    // Name extraction (handling given name, family name, or both)
     if (!rawName) {
-      if (givenNameColIdx !== -1 && row[givenNameColIdx]) {
-        const given = row[givenNameColIdx].trim();
-        const family = familyNameColIdx !== -1 && row[familyNameColIdx] ? row[familyNameColIdx].trim() : '';
-        rawName = family ? `${given} ${family}` : given;
+      const given = givenNameColIdx !== -1 && row[givenNameColIdx] ? row[givenNameColIdx].trim() : '';
+      const family = familyNameColIdx !== -1 && row[familyNameColIdx] ? row[familyNameColIdx].trim() : '';
+      if (given || family) {
+        rawName = [given, family].filter(Boolean).join(' ');
       } else if (nameColIdx !== -1 && row[nameColIdx]) {
         rawName = row[nameColIdx].trim();
       } else {

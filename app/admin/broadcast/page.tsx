@@ -25,6 +25,9 @@ import {
   Zap,
   Edit2,
   Filter,
+  Search,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import {
   Contact,
@@ -45,6 +48,13 @@ export default function WhatsAppBroadcastPage() {
   const [rawText, setRawText] = useState('');
   const [showPasteModal, setShowPasteModal] = useState(false);
   const [filterValidStatus, setFilterValidStatus] = useState<'all' | 'valid' | 'invalid' | 'selected' | 'deselected'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Pagination State for 1-Click Queue & Meta API Lists
+  const [queuePage, setQueuePage] = useState(1);
+  const queuePageSize = 50;
+  const [metaPage, setMetaPage] = useState(1);
+  const metaPageSize = 50;
 
   // Inline editing state for fixing contact phone numbers
   const [editingContactId, setEditingContactId] = useState<string | null>(null);
@@ -560,72 +570,155 @@ Bextery,07067436817`;
                       </div>
                     </div>
 
-                    {/* Compact Scrollable Contacts Table */}
-                    <div className="max-h-56 overflow-y-auto rounded-xl border border-[#D0B7B2]/40 divide-y divide-gray-100 text-xs">
-                      {contacts.map((contact, idx) => (
-                        <div
-                          key={contact.id}
-                          onClick={() => setPreviewContactIndex(idx)}
-                          className={`p-2.5 flex items-center justify-between cursor-pointer transition ${
-                            contact.selected === false
-                              ? 'opacity-55 bg-gray-50/70'
-                              : previewContactIndex === idx
-                              ? 'bg-[#FAF3F1] border-l-4 border-l-[#BD4935]'
-                              : 'hover:bg-gray-50'
-                          }`}
+                    {/* Search and Pagination for Meta API List */}
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => {
+                            setSearchQuery(e.target.value);
+                            setMetaPage(1);
+                            setQueuePage(1);
+                          }}
+                          placeholder="Search by name or number..."
+                          className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-[#D0B7B2]/60 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-[#BD4935]/30 text-[#4F4140]"
+                        />
+                      </div>
+                      {searchQuery && (
+                        <button
+                          onClick={() => setSearchQuery('')}
+                          className="text-xs text-gray-500 hover:text-gray-700 px-1"
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <input
-                              type="checkbox"
-                              checked={contact.selected !== false}
-                              onChange={(e) => {
-                                e.stopPropagation();
-                                toggleSelectContact(contact.id);
-                              }}
-                              title={contact.selected !== false ? 'Deselect contact' : 'Select contact'}
-                              className="w-3.5 h-3.5 rounded text-[#BD4935] focus:ring-[#BD4935]/30 cursor-pointer accent-[#BD4935]"
-                            />
-                            <span className="w-5 text-gray-400 font-mono text-[10px]">
-                              {idx + 1}.
-                            </span>
-                            <div className="truncate">
-                              <p className={`font-semibold truncate ${contact.selected === false ? 'line-through text-gray-400' : 'text-[#4F4140]'}`}>
-                                {contact.name}
-                              </p>
-                              <p className="text-[11px] text-gray-500 font-mono">
-                                {contact.phone || contact.rawPhone}
-                              </p>
-                            </div>
+                          Clear
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Compact Scrollable Contacts Table with Pagination */}
+                    {(() => {
+                      const filteredMetaContacts = contacts.filter((c) => {
+                        if (!searchQuery.trim()) return true;
+                        const q = searchQuery.toLowerCase();
+                        return (
+                          c.name.toLowerCase().includes(q) ||
+                          c.phone.includes(q) ||
+                          c.rawPhone.includes(q)
+                        );
+                      });
+                      const totalMetaPages = Math.max(1, Math.ceil(filteredMetaContacts.length / metaPageSize));
+                      const paginatedMetaContacts = filteredMetaContacts.slice(
+                        (metaPage - 1) * metaPageSize,
+                        metaPage * metaPageSize
+                      );
+
+                      return (
+                        <>
+                          <div className="max-h-56 overflow-y-auto rounded-xl border border-[#D0B7B2]/40 divide-y divide-gray-100 text-xs">
+                            {paginatedMetaContacts.length === 0 ? (
+                              <div className="p-4 text-center text-xs text-gray-400">
+                                No contacts match your search query.
+                              </div>
+                            ) : (
+                              paginatedMetaContacts.map((contact) => {
+                                const originalIdx = contacts.findIndex((c) => c.id === contact.id);
+                                return (
+                                  <div
+                                    key={contact.id}
+                                    onClick={() => setPreviewContactIndex(originalIdx)}
+                                    className={`p-2.5 flex items-center justify-between cursor-pointer transition ${
+                                      contact.selected === false
+                                        ? 'opacity-55 bg-gray-50/70'
+                                        : previewContactIndex === originalIdx
+                                        ? 'bg-[#FAF3F1] border-l-4 border-l-[#BD4935]'
+                                        : 'hover:bg-gray-50'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <input
+                                        type="checkbox"
+                                        checked={contact.selected !== false}
+                                        onChange={(e) => {
+                                          e.stopPropagation();
+                                          toggleSelectContact(contact.id);
+                                        }}
+                                        title={contact.selected !== false ? 'Deselect contact' : 'Select contact'}
+                                        className="w-3.5 h-3.5 rounded text-[#BD4935] focus:ring-[#BD4935]/30 cursor-pointer accent-[#BD4935]"
+                                      />
+                                      <span className="w-6 text-gray-400 font-mono text-[10px]">
+                                        {originalIdx + 1}.
+                                      </span>
+                                      <div className="truncate">
+                                        <p className={`font-semibold truncate ${contact.selected === false ? 'line-through text-gray-400' : 'text-[#4F4140]'}`}>
+                                          {contact.name}
+                                        </p>
+                                        <p className="text-[11px] text-gray-500 font-mono">
+                                          {contact.phone || contact.rawPhone}
+                                        </p>
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      {!contact.isValid && (
+                                        <span className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-[10px] font-medium flex items-center gap-1">
+                                          <AlertCircle className="w-2.5 h-2.5" /> Invalid
+                                        </span>
+                                      )}
+                                      {contact.status === 'sending' && (
+                                        <span className="px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full text-[10px] font-medium animate-pulse">
+                                          Sending...
+                                        </span>
+                                      )}
+                                      {contact.status === 'sent' && (
+                                        <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-[10px] font-medium flex items-center gap-1">
+                                          <CheckCircle2 className="w-2.5 h-2.5" /> Sent
+                                        </span>
+                                      )}
+                                      {contact.status === 'failed' && (
+                                        <span
+                                          title={contact.errorMessage}
+                                          className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-[10px] font-medium flex items-center gap-1"
+                                        >
+                                          <AlertCircle className="w-2.5 h-2.5" /> Error
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })
+                            )}
                           </div>
 
-                          <div className="flex items-center gap-2 shrink-0">
-                            {!contact.isValid && (
-                              <span className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-[10px] font-medium flex items-center gap-1">
-                                <AlertCircle className="w-2.5 h-2.5" /> Invalid
+                          {/* Pagination controls */}
+                          {totalMetaPages > 1 && (
+                            <div className="flex items-center justify-between text-xs px-1 text-gray-600">
+                              <span>
+                                Page {metaPage} of {totalMetaPages} ({filteredMetaContacts.length} contacts)
                               </span>
-                            )}
-                            {contact.status === 'sending' && (
-                              <span className="px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full text-[10px] font-medium animate-pulse">
-                                Sending...
-                              </span>
-                            )}
-                            {contact.status === 'sent' && (
-                              <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-[10px] font-medium flex items-center gap-1">
-                                <CheckCircle2 className="w-2.5 h-2.5" /> Sent
-                              </span>
-                            )}
-                            {contact.status === 'failed' && (
-                              <span
-                                title={contact.errorMessage}
-                                className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-[10px] font-medium flex items-center gap-1"
-                              >
-                                <AlertCircle className="w-2.5 h-2.5" /> Error
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  onClick={() => setMetaPage((p) => Math.max(1, p - 1))}
+                                  disabled={metaPage <= 1}
+                                  className="p-1 rounded-md border border-[#D0B7B2]/60 hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed"
+                                  title="Previous Page"
+                                >
+                                  <ChevronLeft className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={() => setMetaPage((p) => Math.min(totalMetaPages, p + 1))}
+                                  disabled={metaPage >= totalMetaPages}
+                                  className="p-1 rounded-md border border-[#D0B7B2]/60 hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed"
+                                  title="Next Page"
+                                >
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
 
                     <div className="flex justify-between items-center text-[11px] text-[#9A684D] px-1">
                       <span>Tip: Click any contact to preview their personalized message.</span>
@@ -1162,231 +1255,321 @@ Bextery,07067436817`;
                     </div>
                   </div>
 
-                  {/* Enhanced Queue Table */}
-                  <div className="overflow-x-auto rounded-xl border border-[#D0B7B2]/40">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-[#D0B7B2]/40 bg-[#FAF3F1]/80 text-[#4F4140]">
-                          <th className="p-3 w-10 text-center">
-                            <input
-                              type="checkbox"
-                              checked={contacts.length > 0 && selectedCount === contacts.length}
-                              ref={(el) => {
-                                if (el) {
-                                  el.indeterminate = selectedCount > 0 && selectedCount < contacts.length;
-                                }
-                              }}
-                              onChange={(e) => selectAllContacts(e.target.checked)}
-                              title={selectedCount === contacts.length ? 'Deselect All' : 'Select All'}
-                              className="w-4 h-4 rounded text-[#BD4935] focus:ring-[#BD4935]/30 cursor-pointer accent-[#BD4935]"
-                            />
-                          </th>
-                          <th className="p-3 font-bold w-12">#</th>
-                          <th className="p-3 font-bold">Status</th>
-                          <th className="p-3 font-bold">Name</th>
-                          <th className="p-3 font-bold">Phone Number</th>
-                          <th className="p-3 font-bold">Personalized Message Preview</th>
-                          <th className="p-3 font-bold text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-100 bg-white">
-                        {contacts
-                          .filter((c) => {
-                            if (filterValidStatus === 'valid') return c.isValid;
-                            if (filterValidStatus === 'invalid') return !c.isValid;
-                            if (filterValidStatus === 'selected') return c.selected !== false;
-                            if (filterValidStatus === 'deselected') return c.selected === false;
-                            return true;
-                          })
-                          .map((contact, idx) => {
-                            const originalIdx = contacts.findIndex((c) => c.id === contact.id);
-                            const compiledMsg = getCompiledMessage(contact.name);
-                            const waLink = generateWaMeLink(contact.phone, compiledMsg);
-                            const isCurrentRunnerTarget = runnerActive && runnerIndex === originalIdx;
+                  {/* Search Bar for 1-Click Queue */}
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => {
+                          setSearchQuery(e.target.value);
+                          setQueuePage(1);
+                          setMetaPage(1);
+                        }}
+                        placeholder="Search queue contacts by name or phone number..."
+                        className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-[#D0B7B2]/60 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-[#BD4935]/30 text-[#4F4140]"
+                      />
+                    </div>
+                    {searchQuery && (
+                      <button
+                        onClick={() => {
+                          setSearchQuery('');
+                          setQueuePage(1);
+                        }}
+                        className="text-xs text-gray-500 hover:text-gray-700 px-2 py-1"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
 
-                            return (
-                              <tr
-                                key={contact.id}
-                                className={`transition ${
-                                  contact.selected === false
-                                    ? 'opacity-55 bg-gray-50/80'
-                                    : isCurrentRunnerTarget
-                                    ? 'bg-[#BD4935]/10 border-l-4 border-l-[#BD4935]'
-                                    : contact.status === 'sent'
-                                    ? 'bg-emerald-50/40'
-                                    : 'hover:bg-gray-50'
-                                }`}
-                              >
-                                <td className="p-3 text-center" onClick={(e) => e.stopPropagation()}>
+                  {/* Enhanced Queue Table with Search & Pagination */}
+                  {(() => {
+                    const filteredQueueContacts = contacts.filter((c) => {
+                      if (filterValidStatus === 'valid' && !c.isValid) return false;
+                      if (filterValidStatus === 'invalid' && c.isValid) return false;
+                      if (filterValidStatus === 'selected' && c.selected === false) return false;
+                      if (filterValidStatus === 'deselected' && c.selected !== false) return false;
+
+                      if (searchQuery.trim()) {
+                        const q = searchQuery.toLowerCase();
+                        return (
+                          c.name.toLowerCase().includes(q) ||
+                          c.phone.includes(q) ||
+                          c.rawPhone.includes(q)
+                        );
+                      }
+                      return true;
+                    });
+
+                    const totalQueuePages = Math.max(1, Math.ceil(filteredQueueContacts.length / queuePageSize));
+                    const paginatedQueueContacts = filteredQueueContacts.slice(
+                      (queuePage - 1) * queuePageSize,
+                      queuePage * queuePageSize
+                    );
+
+                    return (
+                      <>
+                        <div className="overflow-x-auto rounded-xl border border-[#D0B7B2]/40 bg-white shadow-2xs">
+                          <table className="w-full text-left text-xs">
+                            <thead>
+                              <tr className="border-b border-[#D0B7B2]/40 bg-[#FAF3F1]/80 text-[#4F4140]">
+                                <th className="p-3 w-10 text-center">
                                   <input
                                     type="checkbox"
-                                    checked={contact.selected !== false}
-                                    onChange={() => toggleSelectContact(contact.id)}
-                                    title={contact.selected !== false ? 'Deselect contact from queue' : 'Select contact for queue'}
+                                    checked={contacts.length > 0 && selectedCount === contacts.length}
+                                    ref={(el) => {
+                                      if (el) {
+                                        el.indeterminate = selectedCount > 0 && selectedCount < contacts.length;
+                                      }
+                                    }}
+                                    onChange={(e) => selectAllContacts(e.target.checked)}
+                                    title={selectedCount === contacts.length ? 'Deselect All' : 'Select All'}
                                     className="w-4 h-4 rounded text-[#BD4935] focus:ring-[#BD4935]/30 cursor-pointer accent-[#BD4935]"
                                   />
-                                </td>
-                                <td className="p-3 text-gray-400 font-mono">{originalIdx + 1}</td>
-                                <td className="p-3">
-                                  {contact.status === 'sent' ? (
-                                    <button
-                                      onClick={() => {
-                                        setContacts((prev) =>
-                                          prev.map((c) => (c.id === contact.id ? { ...c, status: 'idle' } : c))
-                                        );
-                                      }}
-                                      title="Click to mark as pending"
-                                      className="px-2 py-0.5 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition"
-                                    >
-                                      <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                      Sent
-                                    </button>
-                                  ) : isCurrentRunnerTarget ? (
-                                    <span className="px-2 py-0.5 rounded-full bg-[#BD4935] text-white text-[10px] font-bold inline-flex items-center gap-1 animate-pulse">
-                                      🎯 Next Up
-                                    </span>
-                                  ) : (
-                                    <button
-                                      onClick={() => {
-                                        setContacts((prev) =>
-                                          prev.map((c) => (c.id === contact.id ? { ...c, status: 'sent' } : c))
-                                        );
-                                      }}
-                                      title="Click to mark as sent"
-                                      className="px-2 py-0.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 text-[10px] font-medium inline-flex items-center gap-1 cursor-pointer transition"
-                                    >
-                                      Pending
-                                    </button>
-                                  )}
-                                </td>
-                                <td className="p-3 font-bold text-[#4F4140]">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className={contact.selected === false ? 'line-through text-gray-400 font-normal' : ''}>
-                                      {contact.name}
-                                    </span>
-                                    {contact.selected === false && (
-                                      <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-gray-200 text-gray-600">
-                                        Skipped
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className="p-3 font-mono text-gray-600">
-                                  {editingContactId === contact.id ? (
-                                    <div className="flex items-center gap-1">
-                                      <input
-                                        type="text"
-                                        value={editingPhoneValue}
-                                        onChange={(e) => setEditingPhoneValue(e.target.value)}
-                                        onKeyDown={(e) => {
-                                          if (e.key === 'Enter') handleSavePhoneEdit(contact.id);
-                                          if (e.key === 'Escape') setEditingContactId(null);
-                                        }}
-                                        placeholder="e.g. 07067436817"
-                                        autoFocus
-                                        className="text-xs px-2 py-1 border border-[#BD4935] rounded-md font-mono w-32 bg-white"
-                                      />
-                                      <button
-                                        onClick={() => handleSavePhoneEdit(contact.id)}
-                                        className="p-1 bg-[#BD4935] text-white rounded-md text-[10px] hover:bg-[#a63e2c]"
-                                        title="Save number"
-                                      >
-                                        <Check className="w-3 h-3" />
-                                      </button>
-                                      <button
-                                        onClick={() => setEditingContactId(null)}
-                                        className="p-1 bg-gray-200 text-gray-700 rounded-md text-[10px] hover:bg-gray-300"
-                                        title="Cancel"
-                                      >
-                                        ✕
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <div className="flex items-center gap-1.5">
-                                      {contact.isValid ? (
-                                        <span className="font-mono text-gray-700">+{contact.phone}</span>
-                                      ) : (
-                                        <span className="text-[10px] text-red-600 font-semibold flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-md border border-red-200">
-                                          <AlertCircle className="w-3 h-3" /> No Phone
-                                        </span>
-                                      )}
-                                      <button
-                                        onClick={() => {
-                                          setEditingContactId(contact.id);
-                                          setEditingPhoneValue(contact.phone || contact.rawPhone || '');
-                                        }}
-                                        title="Edit / fix phone number"
-                                        className="text-gray-400 hover:text-[#BD4935] p-1 transition"
-                                      >
-                                        <Edit2 className="w-3 h-3" />
-                                      </button>
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="p-3 text-gray-600 max-w-md truncate" title={compiledMsg}>
-                                  {compiledMsg}
-                                </td>
-                                <td className="p-3 text-right">
-                                  <div className="flex items-center justify-end gap-2">
-                                    <button
-                                      onClick={() => {
-                                        navigator.clipboard.writeText(compiledMsg);
-                                        setCopiedLinkIndex(originalIdx);
-                                        setTimeout(() => setCopiedLinkIndex(null), 2000);
-                                      }}
-                                      title="Copy personalized text"
-                                      className="p-1.5 text-gray-400 hover:text-[#4F4140] rounded-md transition"
-                                    >
-                                      {copiedLinkIndex === originalIdx ? (
-                                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                      ) : (
-                                        <Copy className="w-3.5 h-3.5" />
-                                      )}
-                                    </button>
-
-                                    {contact.isValid ? (
-                                      <a
-                                        href={waLink}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        onClick={() => {
-                                          setContacts((prev) =>
-                                            prev.map((c) => (c.id === contact.id ? { ...c, status: 'sent' } : c))
-                                          );
-                                        }}
-                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#25D366] hover:bg-[#1EBE5D] text-white rounded-lg font-semibold text-xs transition shadow-xs cursor-pointer"
-                                      >
-                                        <PhoneCall className="w-3 h-3" />
-                                        Send to {contact.name.split(' ')[0]}
-                                        <ExternalLink className="w-2.5 h-2.5 opacity-70" />
-                                      </a>
-                                    ) : (
-                                      <button
-                                        onClick={() => {
-                                          setEditingContactId(contact.id);
-                                          setEditingPhoneValue(contact.phone || contact.rawPhone || '');
-                                        }}
-                                        className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold transition"
-                                      >
-                                        Fix Number
-                                      </button>
-                                    )}
-
-                                    <button
-                                      onClick={() => deleteSingleContact(contact.id)}
-                                      title={`Remove ${contact.name} from queue`}
-                                      className="p-1.5 text-gray-300 hover:text-red-600 rounded-md transition"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                </td>
+                                </th>
+                                <th className="p-3 font-bold w-12">#</th>
+                                <th className="p-3 font-bold">Status</th>
+                                <th className="p-3 font-bold">Name</th>
+                                <th className="p-3 font-bold">Phone Number</th>
+                                <th className="p-3 font-bold">Personalized Message Preview</th>
+                                <th className="p-3 font-bold text-right">Action</th>
                               </tr>
-                            );
-                          })}
-                      </tbody>
-                    </table>
-                  </div>
+                            </thead>
+                            <tbody className="divide-y divide-gray-100 bg-white">
+                              {paginatedQueueContacts.length === 0 ? (
+                                <tr>
+                                  <td colSpan={7} className="p-8 text-center text-xs text-gray-400">
+                                    No contacts match the current filter or search criteria.
+                                  </td>
+                                </tr>
+                              ) : (
+                                paginatedQueueContacts.map((contact) => {
+                                  const originalIdx = contacts.findIndex((c) => c.id === contact.id);
+                                  const compiledMsg = getCompiledMessage(contact.name);
+                                  const waLink = generateWaMeLink(contact.phone, compiledMsg);
+                                  const isCurrentRunnerTarget = runnerActive && runnerIndex === originalIdx;
+
+                                  return (
+                                    <tr
+                                      key={contact.id}
+                                      className={`transition ${
+                                        contact.selected === false
+                                          ? 'opacity-55 bg-gray-50/80'
+                                          : isCurrentRunnerTarget
+                                          ? 'bg-[#BD4935]/10 border-l-4 border-l-[#BD4935]'
+                                          : contact.status === 'sent'
+                                          ? 'bg-emerald-50/40'
+                                          : 'hover:bg-gray-50'
+                                      }`}
+                                    >
+                                      <td className="p-3 text-center" onClick={(e) => e.stopPropagation()}>
+                                        <input
+                                          type="checkbox"
+                                          checked={contact.selected !== false}
+                                          onChange={() => toggleSelectContact(contact.id)}
+                                          title={contact.selected !== false ? 'Deselect contact from queue' : 'Select contact for queue'}
+                                          className="w-4 h-4 rounded text-[#BD4935] focus:ring-[#BD4935]/30 cursor-pointer accent-[#BD4935]"
+                                        />
+                                      </td>
+                                      <td className="p-3 text-gray-400 font-mono">{originalIdx + 1}</td>
+                                      <td className="p-3">
+                                        {contact.status === 'sent' ? (
+                                          <button
+                                            onClick={() => {
+                                              setContacts((prev) =>
+                                                prev.map((c) => (c.id === contact.id ? { ...c, status: 'idle' } : c))
+                                              );
+                                            }}
+                                            title="Click to mark as pending"
+                                            className="px-2 py-0.5 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition"
+                                          >
+                                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                            Sent
+                                          </button>
+                                        ) : isCurrentRunnerTarget ? (
+                                          <span className="px-2 py-0.5 rounded-full bg-[#BD4935] text-white text-[10px] font-bold inline-flex items-center gap-1 animate-pulse">
+                                            🎯 Next Up
+                                          </span>
+                                        ) : (
+                                          <button
+                                            onClick={() => {
+                                              setContacts((prev) =>
+                                                prev.map((c) => (c.id === contact.id ? { ...c, status: 'sent' } : c))
+                                              );
+                                            }}
+                                            title="Click to mark as sent"
+                                            className="px-2 py-0.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 text-[10px] font-medium inline-flex items-center gap-1 cursor-pointer transition"
+                                          >
+                                            Pending
+                                          </button>
+                                        )}
+                                      </td>
+                                      <td className="p-3 font-bold text-[#4F4140]">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <span className={contact.selected === false ? 'line-through text-gray-400 font-normal' : ''}>
+                                            {contact.name}
+                                          </span>
+                                          {contact.selected === false && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-gray-200 text-gray-600">
+                                              Skipped
+                                            </span>
+                                          )}
+                                        </div>
+                                      </td>
+                                      <td className="p-3 font-mono text-gray-600">
+                                        {editingContactId === contact.id ? (
+                                          <div className="flex items-center gap-1">
+                                            <input
+                                              type="text"
+                                              value={editingPhoneValue}
+                                              onChange={(e) => setEditingPhoneValue(e.target.value)}
+                                              onKeyDown={(e) => {
+                                                if (e.key === 'Enter') handleSavePhoneEdit(contact.id);
+                                                if (e.key === 'Escape') setEditingContactId(null);
+                                              }}
+                                              placeholder="e.g. 07067436817"
+                                              autoFocus
+                                              className="text-xs px-2 py-1 border border-[#BD4935] rounded-md font-mono w-32 bg-white"
+                                            />
+                                            <button
+                                              onClick={() => handleSavePhoneEdit(contact.id)}
+                                              className="p-1 bg-[#BD4935] text-white rounded-md text-[10px] hover:bg-[#a63e2c]"
+                                              title="Save number"
+                                            >
+                                              <Check className="w-3 h-3" />
+                                            </button>
+                                            <button
+                                              onClick={() => setEditingContactId(null)}
+                                              className="p-1 bg-gray-200 text-gray-700 rounded-md text-[10px] hover:bg-gray-300"
+                                              title="Cancel"
+                                            >
+                                              ✕
+                                            </button>
+                                          </div>
+                                        ) : (
+                                          <div className="flex items-center gap-1.5">
+                                            {contact.isValid ? (
+                                              <span className="font-mono text-gray-700">+{contact.phone}</span>
+                                            ) : (
+                                              <span className="text-[10px] text-red-600 font-semibold flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-md border border-red-200">
+                                                <AlertCircle className="w-3 h-3" /> No Phone
+                                              </span>
+                                            )}
+                                            <button
+                                              onClick={() => {
+                                                setEditingContactId(contact.id);
+                                                setEditingPhoneValue(contact.phone || contact.rawPhone || '');
+                                              }}
+                                              title="Edit / fix phone number"
+                                              className="text-gray-400 hover:text-[#BD4935] p-1 transition"
+                                            >
+                                              <Edit2 className="w-3 h-3" />
+                                            </button>
+                                          </div>
+                                        )}
+                                      </td>
+                                      <td className="p-3 text-gray-600 max-w-md truncate" title={compiledMsg}>
+                                        {compiledMsg}
+                                      </td>
+                                      <td className="p-3 text-right">
+                                        <div className="flex items-center justify-end gap-2">
+                                          <button
+                                            onClick={() => {
+                                              navigator.clipboard.writeText(compiledMsg);
+                                              setCopiedLinkIndex(originalIdx);
+                                              setTimeout(() => setCopiedLinkIndex(null), 2000);
+                                            }}
+                                            title="Copy personalized text"
+                                            className="p-1.5 text-gray-400 hover:text-[#4F4140] rounded-md transition"
+                                          >
+                                            {copiedLinkIndex === originalIdx ? (
+                                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                            ) : (
+                                              <Copy className="w-3.5 h-3.5" />
+                                            )}
+                                          </button>
+
+                                          {contact.isValid ? (
+                                            <a
+                                              href={waLink}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              onClick={() => {
+                                                setContacts((prev) =>
+                                                  prev.map((c) => (c.id === contact.id ? { ...c, status: 'sent' } : c))
+                                                );
+                                              }}
+                                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#25D366] hover:bg-[#1EBE5D] text-white rounded-lg font-semibold text-xs transition shadow-xs cursor-pointer"
+                                            >
+                                              <PhoneCall className="w-3 h-3" />
+                                              Send to {contact.name.split(' ')[0]}
+                                              <ExternalLink className="w-2.5 h-2.5 opacity-70" />
+                                            </a>
+                                          ) : (
+                                            <button
+                                              onClick={() => {
+                                                setEditingContactId(contact.id);
+                                                setEditingPhoneValue(contact.phone || contact.rawPhone || '');
+                                              }}
+                                              className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold transition"
+                                            >
+                                              Fix Number
+                                            </button>
+                                          )}
+
+                                          <button
+                                            onClick={() => deleteSingleContact(contact.id)}
+                                            title={`Remove ${contact.name} from queue`}
+                                            className="p-1.5 text-gray-300 hover:text-red-600 rounded-md transition"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Queue Pagination Footer */}
+                        {totalQueuePages > 1 && (
+                          <div className="flex flex-wrap items-center justify-between gap-3 text-xs p-3 bg-white rounded-xl border border-[#D0B7B2]/40 text-gray-600 shadow-2xs">
+                            <div>
+                              Showing <span className="font-semibold text-[#4F4140]">{(queuePage - 1) * queuePageSize + 1}</span> -{' '}
+                              <span className="font-semibold text-[#4F4140]">
+                                {Math.min(queuePage * queuePageSize, filteredQueueContacts.length)}
+                              </span>{' '}
+                              of <span className="font-semibold text-[#4F4140]">{filteredQueueContacts.length}</span> contacts
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                onClick={() => setQueuePage((p) => Math.max(1, p - 1))}
+                                disabled={queuePage <= 1}
+                                className="px-3 py-1.5 rounded-lg border border-[#D0B7B2]/60 hover:bg-[#FAF3F1] font-semibold flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                              >
+                                <ChevronLeft className="w-3.5 h-3.5" /> Previous
+                              </button>
+                              <span className="font-medium text-[#4F4140]">
+                                Page {queuePage} of {totalQueuePages}
+                              </span>
+                              <button
+                                onClick={() => setQueuePage((p) => Math.min(totalQueuePages, p + 1))}
+                                disabled={queuePage >= totalQueuePages}
+                                className="px-3 py-1.5 rounded-lg border border-[#D0B7B2]/60 hover:bg-[#FAF3F1] font-semibold flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                              >
+                                Next <ChevronRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
               )}
             </div>
