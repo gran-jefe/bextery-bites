@@ -1,0 +1,140 @@
+'use client'
+
+import React, { useState } from 'react'
+import { Sparkles, MessageCircle } from 'lucide-react'
+import { updateBespokeStatus } from '@/lib/storeService'
+import { formatNaira } from '@/lib/defaults'
+import { useCart } from '@/context/CartContext'
+import type { BespokeRequest, BespokeStatus } from '@/types/store'
+import { formatPhone, whatsappDigits } from '@/lib/phone'
+
+interface Props {
+  requests: BespokeRequest[]
+  onRefresh: () => Promise<void>
+}
+
+const STATUS_BADGES: Record<BespokeStatus, string> = {
+  new: 'bg-amber-100 text-amber-900',
+  quoted: 'bg-sky-100 text-sky-900',
+  in_progress: 'bg-[#FCEBE7] text-[#BD4935]',
+  completed: 'bg-emerald-100 text-emerald-900',
+}
+
+export function AdminBespoke({ requests, onRefresh }: Props) {
+  const { showToast } = useCart()
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  async function handleStatus(id: string, status: BespokeStatus) {
+    setBusyId(id)
+    try {
+      await updateBespokeStatus(id, status)
+      await onRefresh()
+      showToast('Bespoke request updated.')
+    } catch {
+      showToast('Could not update this request. Check your connection and try again.', 'error')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="font-display text-2xl font-bold text-[#4F4140]">
+          Bespoke requests
+        </h2>
+        <p className="text-xs text-[#7A5340]">
+          Custom celebration cake and clinical dietary requests submitted from the storefront.
+        </p>
+      </div>
+
+      {requests.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-[#D0B7B2] p-10 text-center space-y-2">
+          <Sparkles className="w-8 h-8 text-[#7A5340] mx-auto opacity-60" />
+          <p className="font-display text-lg font-bold text-[#4F4140]">
+            No custom requests yet
+          </p>
+          <p className="text-sm text-[#7A5340]">
+            When shoppers submit custom colour specifications on the storefront, they will appear here.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {requests.map((req) => {
+            const waPhone = whatsappDigits(req.customerPhone)
+
+            return (
+              <div
+                key={req.id}
+                className="bg-white rounded-2xl border border-[#D0B7B2] p-5 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-display text-lg font-bold text-[#4F4140]">
+                      {req.customerName}
+                    </h3>
+                    <p className="text-xs text-[#7A5340]">{formatPhone(req.customerPhone)}</p>
+                  </div>
+                  <span
+                    className={`text-xs font-bold px-2.5 py-0.5 rounded-md capitalize ${STATUS_BADGES[req.status]}`}
+                  >
+                    {req.status.replace('_', ' ')}
+                  </span>
+                </div>
+
+                <div className="bg-[#FAF3F1] rounded-xl p-3 border border-[#D0B7B2] text-xs space-y-1">
+                  <div className="flex justify-between">
+                    <span className="text-[#7A5340]">Shape:</span>
+                    <strong className="text-[#4F4140]">{req.shape}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[#7A5340]">Flavor / formulation:</span>
+                    <strong className="text-[#4F4140]">{req.beadColour}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[#7A5340]">Estimate:</span>
+                    <strong className="text-[#BD4935]">{req.estimatedPrice > 0 ? formatNaira(req.estimatedPrice) : 'To be quoted'}</strong>
+                  </div>
+                  {req.notes && (
+                    <p className="pt-1.5 mt-1.5 border-t border-[#D0B7B2] text-[#7A5340]">
+                      <strong>Notes:</strong> {req.notes}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <select
+                    aria-label={`Update status for ${req.customerName}`}
+                    disabled={busyId === req.id}
+                    value={req.status}
+                    onChange={(e) => handleStatus(req.id, e.target.value as BespokeStatus)}
+                    className="min-h-[44px] px-3 rounded-xl border border-[#D0B7B2] bg-[#FAF3F1] text-xs font-semibold"
+                  >
+                    <option value="new">New</option>
+                    <option value="quoted">Quoted</option>
+                    <option value="in_progress">In progress</option>
+                    <option value="completed">Completed</option>
+                  </select>
+
+                  {waPhone && (
+                    <a
+                      href={`https://wa.me/${waPhone}?text=${encodeURIComponent(
+                        `Hello ${req.customerName}, thank you for your Bextery Bites bespoke request (${req.shape} in ${req.beadColour}). Let's confirm your timeline and details!`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] px-3.5 rounded-xl bg-[#BD4935] text-white text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 text-[#E8A89A]" />
+                      <span>Reply on WhatsApp</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}

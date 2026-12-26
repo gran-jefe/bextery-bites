@@ -7,10 +7,11 @@ import { MessageCircle, X as XIcon } from 'lucide-react';
 const currentYear = new Date().getFullYear();
 
 const navLinks = [
-  { label: 'Bestsellers', href: '#menu' },
-  { label: 'Clinical Nutrition', href: '#clinical' },
-  { label: 'Our Story', href: '#about' },
-  { label: 'How to Order', href: '#order' },
+  { label: 'Bestsellers', href: '/#menu' },
+  { label: 'Clinical Nutrition', href: '/#clinical' },
+  { label: 'Our Story', href: '/#about' },
+  { label: 'How to Order', href: '/#order' },
+  { label: 'Track Order', href: '/track' },
 ];
 
 const socialLinks = [
@@ -59,12 +60,12 @@ export default function Footer() {
             <ul className="space-y-2">
               {navLinks.map((link) => (
                 <li key={link.href}>
-                  <a
+                  <Link
                     href={link.href}
                     className="font-body text-brand-rose hover:text-white transition-colors"
                   >
                     {link.label}
-                  </a>
+                  </Link>
                 </li>
               ))}
             </ul>

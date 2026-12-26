@@ -1,0 +1,532 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Database: Cloud Firestore Standard Edition (Bextery Bites e-commerce & bakery admin)
+    //
+    // Collection: admins
+    // Document ID: {uid} (Firebase Auth UID)
+    // Access: Owner get only; no client list/write (managed server-side)
+    //
+    // Collection: products
+    // Document ID: {productId}
+    // Access: Public get/list; admin create/update/delete
+    // Fields:
+    //   - name: string (required, 1..120)
+    //   - collection: string (required, 0..60)
+    //   - price: number (required, > 0 and < 1e9)
+    //   - stock: int (required, 0..1e6)
+    //   - tag: string (optional, 0..40)
+    //   - description: string (optional, 0..800)
+    //   - imageUrl: string (required, empty or safe URL/path <= 1500 or base64 image <= 700KB)
+    //   - images: list (optional, <= 7 extra gallery images)
+    //   - active: bool (required)
+    //   - featured: bool (required)
+    //   - variants: list (optional, <= 200 options)
+    //   - categoryId: string (optional, 0..60)
+    //   - collectionId: string (optional, 0..60)
+    //   - discount: map { type: 'percent'|'amount', value: number } (optional)
+    //   - badge: string (optional, 0..80) - bakery highlight badge
+    //   - priceNote: string (optional, 0..120) - pricing context label
+    //   - gradient: string (optional, 0..120) - Tailwind fallback gradient classes
+    //   - flavorOptions: list (optional, <= 30 flavor choices)
+    //   - createdAt: timestamp|string (required, immutable on update)
+    //   - updatedAt: timestamp|string (required)
+    //
+    // Collection: orders (Private PII — Admin Read/Manage, Guest Create)
+    // Document ID: {orderId}
+    //
+    // Collection: orderTracking (Public Non-PII Mirror for /track)
+    // Document ID: {orderCode}
+    //
+    // Collection: bespokeRequests (Custom cake & clinical diet requests — Private PII)
+    // Document ID: {requestId}
+    //
+    // Collection: coupons (Checkout codes; get by exact code is public, list is admin-only)
+    // Document ID: {CODE} (^[A-Z0-9_-]{3,24}$)
+    //
+    // Collection: productCosts (Private — Admin only; cost prices kept off public products)
+    // Document ID: {productId}
+    //
+    // Collection: expenses (Private — Admin only)
+    // Document ID: {expenseId}
+    //
+    // Collection: counters
+    // Document ID: 'orders' ({ last, lastOrderId }: the running order number)
+    //
+    // Collection: settings
+    // Document ID: {settingId} ('store' and 'catalog' are publicly readable via get only)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        ('admin' in request.auth.token && request.auth.token.admin == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function validString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function validOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 160 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isSafeUrlOrPath(val, minLen, maxLen) {
+      return validString(val, minLen, maxLen) &&
+        !val.lower().matches("^\\s*(javascript|data|vbscript):.*");
+    }
+
+    function isSafeMediaDataUrl(val, allowPdf, maxLen) {
+      return val is string &&
+        val.size() <= maxLen && (
+          val.matches("^data:image/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$") ||
+          (allowPdf && val.matches("^data:application/pdf;base64,[A-Za-z0-9+/=]+$"))
+        );
+    }
+
+    function isSafeMediaValue(val, minLen, allowPdf, maxDataLen) {
+      return isSafeUrlOrPath(val, minLen, 1500) ||
+        isSafeMediaDataUrl(val, allowPdf, maxDataLen);
+    }
+
+    function isValidTimestampOrString(val) {
+      return val is timestamp || validString(val, 1, 64);
+    }
+
+    function isValidOrderStatus(status) {
+      return status in [
+        'pending_verification',
+        'payment_confirmed',
+        'processing',
+        'dispatched',
+        'delivered',
+        'cancelled'
+      ];
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in both create and update)
+    // ===============================================================
+
+    // A sale on a product: under 100% off, or a positive Naira amount.
+    function isValidDiscount(d) {
+      return d is map &&
+        d.keys().hasOnly(['type', 'value']) &&
+        d.keys().hasAll(['type', 'value']) &&
+        d.value is number && d.value > 0 &&
+        ((d.type == 'percent' && d.value < 100) || (d.type == 'amount' && d.value < 1000000000));
+    }
+
+    function isValidProduct(data) {
+      let allowedKeys = [
+        'name', 'collection', 'price', 'stock', 'tag',
+        'description', 'imageUrl', 'images', 'active', 'featured', 'variants',
+        'categoryId', 'collectionId', 'discount',
+        'badge', 'priceNote', 'gradient', 'flavorOptions',
+        'createdAt', 'updatedAt'
+      ];
+      let requiredKeys = [
+        'name', 'collection', 'price', 'stock', 'imageUrl',
+        'active', 'featured', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasOnly(allowedKeys) &&
+        data.keys().hasAll(requiredKeys) &&
+        validString(data.name, 1, 120) &&
+        validOptionalString(data, 'collection', 60) &&
+        data.price is number && data.price > 0 && data.price < 1000000000 &&
+        data.stock is int && data.stock >= 0 && data.stock <= 1000000 &&
+        validOptionalString(data, 'tag', 40) &&
+        validOptionalString(data, 'description', 800) &&
+        (data.imageUrl == '' || isSafeMediaValue(data.imageUrl, 1, false, 700000)) &&
+        // Extra gallery photos after the cover (cover + 7 = 8 in all).
+        (!('images' in data) || (data.images is list && data.images.size() <= 7)) &&
+        data.active is bool &&
+        data.featured is bool &&
+        // Size/flavor/box options. Rules can't loop over a list, so each option's fields are
+        // shaped by the app; this caps the count so one product can't grow without bound.
+        (!('variants' in data) || (data.variants is list && data.variants.size() <= 200)) &&
+        validOptionalString(data, 'categoryId', 60) &&
+        validOptionalString(data, 'collectionId', 60) &&
+        (!('discount' in data) || isValidDiscount(data.discount)) &&
+        validOptionalString(data, 'badge', 80) &&
+        validOptionalString(data, 'priceNote', 120) &&
+        validOptionalString(data, 'gradient', 120) &&
+        (!('flavorOptions' in data) || (data.flavorOptions is list && data.flavorOptions.size() <= 30)) &&
+        isValidTimestampOrString(data.createdAt) &&
+        isValidTimestampOrString(data.updatedAt);
+    }
+
+    function isValidCoupon(data) {
+      return data.keys().hasOnly(['type', 'value', 'active', 'minSubtotal', 'endsAt', 'createdAt', 'updatedAt']) &&
+        data.keys().hasAll(['type', 'value', 'active', 'minSubtotal', 'createdAt', 'updatedAt']) &&
+        isValidDiscount({ 'type': data.type, 'value': data.value }) &&
+        data.active is bool &&
+        data.minSubtotal is number && data.minSubtotal >= 0 && data.minSubtotal < 1000000000 &&
+        (!('endsAt' in data) || data.endsAt is number) &&
+        isValidTimestampOrString(data.createdAt) &&
+        isValidTimestampOrString(data.updatedAt);
+    }
+
+    function orderDiscount(data) {
+      return 'discount' in data ? data.discount : 0;
+    }
+
+    // Shoppers may only take money off with a live coupon, and no more than it allows.
+    // (+1 covers rounding to whole Naira.)
+    function isValidGuestDiscount(data) {
+      return !('discount' in data) || (
+        'couponCode' in data &&
+        validString(data.couponCode, 3, 24) &&
+        exists(/databases/$(database)/documents/coupons/$(data.couponCode)) &&
+        isCouponHonoured(get(/databases/$(database)/documents/coupons/$(data.couponCode)).data, data)
+      );
+    }
+
+    function isCouponHonoured(c, data) {
+      return c.active == true &&
+        (!('endsAt' in c) || request.time.toMillis() <= c.endsAt) &&
+        data.subtotal >= c.minSubtotal &&
+        data.discount <= (c.type == 'percent' ? data.subtotal * c.value / 100 : c.value) + 1;
+    }
+
+    function isValidOnlineContactAndReceipt(data) {
+      let requiredKeys = ['customerPhone', 'address', 'receiptUrl'];
+      return data.keys().hasAll(requiredKeys) &&
+        validString(data.customerPhone, 5, 30) &&
+        validString(data.address, 1, 500) &&
+        isSafeMediaValue(data.receiptUrl, 5, true, 700000);
+    }
+
+    function isValidOfflineContactAndReceipt(data) {
+      return validOptionalString(data, 'customerPhone', 30) &&
+        validOptionalString(data, 'address', 500) &&
+        (!('receiptUrl' in data) || data.receiptUrl == '' || isSafeMediaValue(data.receiptUrl, 5, true, 700000));
+    }
+
+    function isValidOrderCore(data, isOffline) {
+      let requiredKeys = [
+        'orderCode', 'customerName', 'deliveryZone',
+        'deliveryFee', 'items', 'subtotal', 'total',
+        'status', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(requiredKeys) &&
+        validString(data.orderCode, 3, 40) &&
+        validString(data.customerName, 1, 120) &&
+        (!('customerEmail' in data) || data.customerEmail == '' || isValidEmail(data.customerEmail)) &&
+        validString(data.deliveryZone, 1, 100) &&
+        data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee < 1000000000 &&
+        validOptionalString(data, 'notes', 1000) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+        data.items[0] is map &&
+        data.subtotal is number && data.subtotal > 0 && data.subtotal < 1000000000 &&
+        data.total is number && data.total > 0 && data.total < 1000000000 &&
+        (!('discount' in data) || (data.discount is number && data.discount > 0 && data.discount <= data.subtotal)) &&
+        validOptionalString(data, 'couponCode', 24) &&
+        math.abs(data.total - (data.subtotal - orderDiscount(data) + data.deliveryFee)) < 0.01 &&
+        (!('channel' in data) || data.channel in ['online', 'offline']) &&
+        (!('paymentMethod' in data) || data.paymentMethod in ['bank_transfer', 'cash', 'pos', 'other']) &&
+        validOptionalString(data, 'offlineSource', 80) &&
+        (!('stockDeducted' in data) || data.stockDeducted is bool) &&
+        ((isOffline && isValidOfflineContactAndReceipt(data)) ||
+         (!isOffline && isValidOnlineContactAndReceipt(data))) &&
+        isValidTimestampOrString(data.createdAt) &&
+        isValidTimestampOrString(data.updatedAt);
+    }
+
+    function orderCounterPath() {
+      return /databases/$(database)/documents/counters/orders;
+    }
+
+    // An order may carry a number only if the counter moves to exactly that number, pointing at
+    // this order, in the same write. So numbers can't be skipped, reused or made up.
+    function hasValidOrderNumber(data, orderId) {
+      return !('orderNumber' in data) || (
+        data.orderNumber is int && data.orderNumber >= 1 &&
+        getAfter(orderCounterPath()).data.last == data.orderNumber &&
+        getAfter(orderCounterPath()).data.lastOrderId == orderId
+      );
+    }
+
+    function isValidOrderCreate(data, orderId) {
+      let allowedKeys = [
+        'orderCode', 'customerName', 'customerPhone', 'customerEmail',
+        'deliveryZone', 'deliveryFee', 'address', 'notes',
+        'items', 'subtotal', 'discount', 'couponCode', 'total', 'receiptUrl',
+        'status', 'channel', 'paymentMethod', 'offlineSource', 'stockDeducted',
+        'itemCosts', 'orderNumber', 'payments', 'createdAt', 'updatedAt'
+      ];
+      let isOffline = 'channel' in data && data.channel == 'offline';
+      let isGuestValid = !isOffline &&
+        data.status == 'pending_verification' &&
+        !('offlineSource' in data) &&
+        (!('stockDeducted' in data) || data.stockDeducted == false) &&
+        !('itemCosts' in data) &&
+        !('payments' in data) &&
+        isValidGuestDiscount(data) &&
+        isValidOrderCore(data, false);
+      let isAdminValid = isAdmin() &&
+        isValidOrderStatus(data.status) &&
+        isValidOrderCore(data, isOffline);
+      return data.keys().hasOnly(allowedKeys) && hasValidOrderNumber(data, orderId) && (isGuestValid || isAdminValid);
+    }
+
+    function isValidOrderUpdate(data, existing) {
+      let allowedKeys = [
+        'orderCode', 'customerName', 'customerPhone', 'customerEmail',
+        'deliveryZone', 'deliveryFee', 'address', 'notes',
+        'items', 'subtotal', 'discount', 'couponCode', 'total', 'receiptUrl',
+        'status', 'channel', 'paymentMethod', 'offlineSource', 'stockDeducted',
+        'stockRestored', 'dispatchNote', 'itemCosts', 'orderNumber', 'payments', 'createdAt', 'updatedAt'
+      ];
+      let isOffline = 'channel' in existing && existing.channel == 'offline';
+      // stockDeducted / stockRestored track whether this order holds stock, so cancelling can
+      // put items back exactly once. stockRestored can be set but never cleared.
+      return data.keys().hasOnly(allowedKeys) &&
+        isValidOrderCore(data, isOffline) &&
+        data.diff(existing).affectedKeys().hasOnly([
+          'status', 'dispatchNote', 'updatedAt', 'stockDeducted', 'stockRestored', 'itemCosts', 'orderNumber', 'payments'
+        ]) &&
+        // Payments are only ever added to, never edited or removed (an audit trail of money in).
+        (!('payments' in data) || (data.payments is list && data.payments.size() <= 100 &&
+          (!('payments' in existing) || data.payments.size() >= existing.payments.size()))) &&
+        // A number is given once (admin backfill of older orders) and never changed after.
+        (!('orderNumber' in existing) || data.orderNumber == existing.orderNumber) &&
+        (!('orderNumber' in data) || (data.orderNumber is int && data.orderNumber >= 1)) &&
+        (!('itemCosts' in data) || (data.itemCosts is list && data.itemCosts.size() == data.items.size())) &&
+        isValidOrderStatus(data.status) &&
+        validOptionalString(data, 'dispatchNote', 500) &&
+        (!('stockRestored' in data) || data.stockRestored is bool) &&
+        (!('stockRestored' in existing) || existing.stockRestored != true || data.stockRestored == true);
+    }
+
+    function isValidOrderTracking(data, docOrderCode) {
+      let allowedKeys = [
+        'orderCode', 'orderNumber', 'status', 'deliveryZone', 'itemCount',
+        'total', 'dispatchNote', 'updatedAt'
+      ];
+      let requiredKeys = [
+        'orderCode', 'status', 'deliveryZone', 'itemCount',
+        'total', 'updatedAt'
+      ];
+      return data.keys().hasOnly(allowedKeys) &&
+        data.keys().hasAll(requiredKeys) &&
+        validString(data.orderCode, 3, 40) &&
+        data.orderCode == docOrderCode &&
+        (!('orderNumber' in data) || (data.orderNumber is int && data.orderNumber >= 1)) &&
+        isValidOrderStatus(data.status) &&
+        validString(data.deliveryZone, 1, 100) &&
+        data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 10000 &&
+        data.total is number && data.total > 0 && data.total < 1000000000 &&
+        validOptionalString(data, 'dispatchNote', 500) &&
+        isValidTimestampOrString(data.updatedAt);
+    }
+
+    // Custom cake & clinical diet requests (guest create, admin manage).
+    function isValidBespokeRequest(data) {
+      let allowedKeys = [
+        'customerName', 'customerPhone', 'customerEmail',
+        'cakeType', 'flavor', 'dietaryNeed', 'occasion', 'eventDate', 'servings',
+        'shape', 'beadColour',
+        'estimatedPrice', 'notes', 'status', 'createdAt', 'updatedAt'
+      ];
+      let requiredKeys = [
+        'customerName', 'customerPhone', 'estimatedPrice', 'status', 'createdAt'
+      ];
+      return data.keys().hasOnly(allowedKeys) &&
+        data.keys().hasAll(requiredKeys) &&
+        validString(data.customerName, 1, 120) &&
+        validString(data.customerPhone, 5, 30) &&
+        (!('customerEmail' in data) || data.customerEmail == '' || isValidEmail(data.customerEmail)) &&
+        validOptionalString(data, 'cakeType', 80) &&
+        validOptionalString(data, 'flavor', 80) &&
+        validOptionalString(data, 'dietaryNeed', 120) &&
+        validOptionalString(data, 'occasion', 80) &&
+        validOptionalString(data, 'eventDate', 64) &&
+        validOptionalString(data, 'servings', 40) &&
+        validOptionalString(data, 'shape', 80) &&
+        validOptionalString(data, 'beadColour', 80) &&
+        // 0 = a custom cake or clinical diet consultation the bakery quotes after review.
+        data.estimatedPrice is number && data.estimatedPrice >= 0 && data.estimatedPrice < 1000000000 &&
+        validOptionalString(data, 'notes', 1000) &&
+        validString(data.status, 1, 40) &&
+        isValidTimestampOrString(data.createdAt) &&
+        (!('updatedAt' in data) || isValidTimestampOrString(data.updatedAt));
+    }
+
+    // Business costs, admin-only. periodKey names the day, month or year the amount covers.
+    function isValidExpense(data) {
+      let keys = [
+        'description', 'category', 'amount', 'period', 'periodKey', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasOnly(keys) &&
+        data.keys().hasAll(keys) &&
+        validString(data.description, 1, 120) &&
+        validString(data.category, 1, 40) &&
+        data.amount is number && data.amount > 0 && data.amount < 1000000000 &&
+        (
+          (data.period == 'day' && data.periodKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) ||
+          (data.period == 'month' && data.periodKey.matches('^[0-9]{4}-[0-9]{2}$')) ||
+          (data.period == 'year' && data.periodKey.matches('^[0-9]{4}$'))
+        ) &&
+        isValidTimestampOrString(data.createdAt) &&
+        isValidTimestampOrString(data.updatedAt);
+    }
+
+    // Cost of one item, and per-option costs keyed by option id.
+    function isValidProductCost(data) {
+      return data.keys().hasOnly(['cost', 'variants', 'updatedAt']) &&
+        data.keys().hasAll(['updatedAt']) &&
+        (!('cost' in data) || (data.cost is number && data.cost >= 0 && data.cost < 1000000000)) &&
+        (!('variants' in data) || (data.variants is map && data.variants.size() <= 200)) &&
+        isValidTimestampOrString(data.updatedAt);
+    }
+
+    function isValidSettings(data) {
+      return data is map &&
+        data.keys().size() >= 1 &&
+        data.keys().size() <= 50;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Default deny at root
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    match /admins/{uid} {
+      allow get: if isOwner(uid);
+      allow list, create, update, delete: if false;
+    }
+
+    match /products/{productId} {
+      allow get, list: if true;
+      allow create: if isAdmin() && isValidProduct(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidProduct(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow create: if isValidOrderCreate(request.resource.data, orderId);
+      allow get, list: if isAdmin();
+      allow update: if isAdmin() && isValidOrderUpdate(request.resource.data, resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /orderTracking/{orderCode} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isValidOrderTracking(request.resource.data, orderCode) && (
+        isAdmin() || (
+          request.resource.data.status == 'pending_verification' &&
+          (!('dispatchNote' in request.resource.data) || request.resource.data.dispatchNote == '')
+        )
+      );
+      allow update: if isAdmin() &&
+        isValidOrderTracking(request.resource.data, orderCode) &&
+        request.resource.data.orderCode == resource.data.orderCode;
+      allow delete: if isAdmin();
+    }
+
+    match /bespokeRequests/{requestId} {
+      allow create: if isValidBespokeRequest(request.resource.data) &&
+        request.resource.data.status == 'new';
+      allow get, list: if isAdmin();
+      allow update: if isAdmin() &&
+        isValidBespokeRequest(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
+    }
+
+    match /coupons/{code} {
+      // Get only: a shopper can check the code they typed, but can't list every code.
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isAdmin() && code.matches('^[A-Z0-9_-]{3,24}$') && isValidCoupon(request.resource.data);
+      allow update: if isAdmin() && isValidCoupon(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
+    }
+
+    match /productCosts/{productId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin() && isValidProductCost(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /expenses/{expenseId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidExpense(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidExpense(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
+    }
+
+    match /counters/{counterId} {
+      // Readable so checkout can take the next number; it only reveals how many orders exist.
+      allow get: if counterId == 'orders';
+      allow list, delete: if false;
+      // Admin: set up or fix the counter (backfill of older orders).
+      allow create: if isAdmin() && counterId == 'orders' &&
+        request.resource.data.keys().hasOnly(['last', 'lastOrderId']) &&
+        request.resource.data.keys().hasAll(['last', 'lastOrderId']) &&
+        request.resource.data.last is int && request.resource.data.last >= 0 &&
+        validString(request.resource.data.lastOrderId, 0, 120);
+      // Anyone placing an order: up by exactly one, and only alongside that order carrying the number.
+      allow update: if counterId == 'orders' &&
+        request.resource.data.keys().hasOnly(['last', 'lastOrderId']) &&
+        request.resource.data.keys().hasAll(['last', 'lastOrderId']) &&
+        request.resource.data.last is int &&
+        (
+          (isAdmin() &&
+            request.resource.data.last >= resource.data.last &&
+            validString(request.resource.data.lastOrderId, 0, 120)) ||
+          (
+            request.resource.data.last == resource.data.last + 1 &&
+            validString(request.resource.data.lastOrderId, 1, 120) &&
+            existsAfter(/databases/$(database)/documents/orders/$(request.resource.data.lastOrderId)) &&
+            getAfter(/databases/$(database)/documents/orders/$(request.resource.data.lastOrderId)).data.orderNumber == request.resource.data.last
+          )
+        );
+    }
+
+    match /settings/{settingId} {
+      // 'store' (contact, bank, delivery) and 'catalog' (categories, collections) drive the shop.
+      allow get: if settingId in ['store', 'catalog'] || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidSettings(request.resource.data);
+      allow delete: if isAdmin();
+    }
+  }
+}
