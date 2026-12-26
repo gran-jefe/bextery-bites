@@ -1,3 +1,4 @@
+import { neededText } from './schedule'
 import type { Order, PaymentMethod, StoreSettings } from '@/types/store'
 import { amountPaid, balanceDue } from './payments'
 import { formatOrderNumber } from '@/lib/orderNumber'
@@ -83,6 +84,7 @@ export function orderDocMessage(kind: OrderDocKind, order: Order, settings: Stor
   if (Number(order.discount) > 0) {
     lines.push(`Discount${order.couponCode ? ` (${order.couponCode})` : ''}: -${ngn(Number(order.discount))}`)
   }
+  if (order.neededOn) lines.push('', `Needed: ${neededText(order)}`, '')
   if (order.deliveryFee > 0) lines.push(`Delivery: ${ngn(order.deliveryFee)}`)
   if (Array.isArray(order.payments)) {
     lines.push(`Total: ${ngn(order.total)}`, `Paid so far: ${ngn(amountPaid(order))}`, `Balance due: ${ngn(balanceDue(order))}`)
@@ -166,8 +168,9 @@ export async function buildOrderPdf(kind: OrderDocKind, order: Order, settings: 
   value(order.orderNumber ? `${order.orderCode}  (Order ${formatOrderNumber(order.orderNumber)})` : order.orderCode, M, y + 18)
   label('Order date', M, y + 26)
   value(dateText(order.createdAt), M, y + 31)
-  label(paid ? 'Receipt date' : 'Invoice date', M, y + 39)
-  value(dateText(paid ? order.updatedAt : new Date().toISOString()), M, y + 44)
+  const issued = dateText(paid ? order.updatedAt : new Date().toISOString())
+  label(order.neededOn ? `${paid ? 'Receipt' : 'Invoice'} date / needed` : paid ? 'Receipt date' : 'Invoice date', M, y + 39)
+  value(order.neededOn ? `${issued}  /  ${neededText(order)}` : issued, M, y + 44)
 
   label(paid ? 'Received from' : 'Billed to', col2, y)
   const billed = [

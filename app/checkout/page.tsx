@@ -1,6 +1,8 @@
 'use client'
 
-import { offeredZones, zoneFee } from '@/lib/delivery'
+import { isPickupZone, offeredZones, zoneFee } from '@/lib/delivery'
+import { bakingRules, dayProblem, earliestDay, neededText } from '@/lib/schedule'
+import { NeededFields } from '@/components/NeededFields'
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
@@ -35,7 +37,7 @@ import {
   uploadMediaFile,
 } from '@/lib/storeService'
 import { formatOrderNumber } from '@/lib/orderNumber'
-import type { Coupon, DeliveryZone, Order, StoreSettings } from '@/types/store'
+import type { Coupon, DeliveryZone, NeededTime, Order, StoreSettings } from '@/types/store'
 import { couponDiscount, normalizeCouponCode } from '@/lib/discounts'
 import { PriceTag } from '@/components/PriceTag'
 import { DEFAULT_COUNTRY, parsePhoneForCountry } from '@/lib/phone'
@@ -56,6 +58,10 @@ export default function CheckoutPage() {
   const [savedZones, setSavedZones] = useState<DeliveryZone[] | null>(null)
   const [address, setAddress] = useState('')
   const [notes, setNotes] = useState('')
+  const [neededOn, setNeededOn] = useState('')
+  const [neededTime, setNeededTime] = useState<NeededTime>('afternoon')
+  /** When settings loaded; available dates are worked out from this. */
+  const [settingsLoadedAt, setSettingsLoadedAt] = useState(0)
 
   const [receiptFile, setReceiptFile] = useState<File | null>(null)
   const [receiptPreview, setReceiptPreview] = useState<string>('')
@@ -89,7 +95,7 @@ export default function CheckoutPage() {
   const [cartChanges, setCartChanges] = useState<string[]>([])
   const [reconciledOnLoad, setReconciledOnLoad] = useState(false)
 
-  // Re-price a saved bag (it can be up to 14 days old) once live products are known.
+  // Re-price a saved basket (it can be up to 14 days old) once live products are known.
   useEffect(() => {
     if (reconciledOnLoad || items.length === 0) return
     setReconciledOnLoad(true)
@@ -129,6 +135,10 @@ export default function CheckoutPage() {
     fetchStoreSettings()
       .then((cfg) => {
         if (!active) return
+        const loadedAt = Date.now()
+        const rules = bakingRules(cfg?.baking)
+        setSettingsLoadedAt(loadedAt)
+        setNeededOn((prev) => prev || earliestDay(rules, 'menu', loadedAt))
         if (cfg) {
           setSettings(cfg)
           // Only real fees from the admin: never fall back to built-in zones a customer could pay by mistake.
@@ -149,10 +159,12 @@ export default function CheckoutPage() {
   }, [settingsReloadKey])
 
   const paymentReady = paymentStatus === 'ready'
+  const rules = bakingRules(settings.baking)
 
   const zones = savedZones ?? []
   const selectedZone = zones.find((z) => z.id === selectedZoneId)
-  // Re-worked out whenever the bag changes, so a minimum spend is always checked against today's items.
+  const isPickup = selectedZone ? isPickupZone(selectedZone) : false
+  // Re-worked out whenever the basket changes, so a minimum spend is always checked against today's items.
   const couponResult = appliedCoupon ? couponDiscount(appliedCoupon, subtotal) : null
   const discount = couponResult?.ok ? couponResult.amount : 0
   // Free-delivery thresholds count what the customer pays for items, after any coupon.
@@ -243,13 +255,15 @@ export default function CheckoutPage() {
     } else if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(customerEmail.trim())) {
       next.customerEmail = 'Please enter a valid email address, e.g. amina@example.com.'
     }
-    if (!selectedZone) next.deliveryZone = 'Choose where we should deliver.'
-    if (address.trim().length < 5)
-      next.address = 'Enter your delivery address, or the landmark or pickup point we should use.'
+    const dateIssue = dayProblem(neededOn, rules, 'menu')
+    if (dateIssue) next.neededOn = dateIssue
+    if (!selectedZone) next.deliveryZone = 'Choose pickup or a delivery area.'
+    if (!isPickup && address.trim().length < 5)
+      next.address = 'Enter your delivery address, hostel or nearest landmark.'
     if (!receiptFile) next.receipt = 'Please upload your bank transfer receipt screenshot or PDF.'
 
     setErrors(next)
-    const order = ['customerName', 'customerPhone', 'customerEmail', 'deliveryZone', 'address', 'receipt']
+    const order = ['neededOn', 'deliveryZone', 'address', 'customerName', 'customerPhone', 'customerEmail', 'receipt']
     const first = order.find((k) => next[k])
     if (first) document.getElementById(first === 'receipt' ? 'receipt-upload' : first)?.focus()
     return Object.keys(next).length === 0
@@ -262,14 +276,14 @@ export default function CheckoutPage() {
     setSubmitting(true)
 
     // Last check before money is committed: never place an order at a price or quantity
-    // the studio can no longer honour. If anything moved, stop and show the new total.
+    // the bakery can no longer honour. If anything moved, stop and show the new total.
     try {
       const changes = reconcileWithProducts(await fetchProducts(false))
       if (changes.length > 0) {
         setCartChanges(changes)
         setErrors({
           submit:
-            'Your cart was updated with current prices and stock. Please check the new total, and transfer the difference if it changed, before placing your order.',
+            'Your basket was updated with current prices and stock. Please check the new total, and transfer the difference if it changed, before placing your order.',
         })
         setSubmitting(false)
         return
@@ -312,8 +326,10 @@ export default function CheckoutPage() {
         customerEmail,
         deliveryZone: selectedZone ? selectedZone.label : '',
         deliveryFee,
-        address,
+        address: isPickup ? 'Customer will pick up' : address,
         notes,
+        neededOn,
+        neededTime,
         // Optional keys are only written when set: Firestore rejects undefined values.
         items: items.map((i) => ({
           productId: i.productId,
@@ -355,19 +371,16 @@ export default function CheckoutPage() {
         <div className="max-w-5xl mx-auto px-4 sm:px-6">
           {completedOrder ? (
             <div className="max-w-xl mx-auto bg-white rounded-2xl border border-[#D0B7B2] p-7 sm:p-10 text-center space-y-6 shadow-sm">
-              <div className="w-16 h-16 rounded-2xl bg-[#FCEBE7] text-[#146C43] mx-auto flex items-center justify-center">
+              <div className="w-16 h-16 rounded-2xl bg-[#FDF3F0] text-[#146C43] mx-auto flex items-center justify-center">
                 <CheckCircle2 className="w-9 h-9" />
               </div>
 
               <div className="space-y-2">
-                <span className="text-xs font-bold uppercase tracking-widest text-[#9A684D]">
-                  Order received
-                </span>
                 <h1 className="font-display text-3xl font-bold text-[#3B2F2E]">
                   Thank you, {completedOrder.customerName}!
                 </h1>
                 <p className="text-sm text-[#7A5340] leading-relaxed">
-                  Your order and transfer receipt have been submitted. Bextery Bites will confirm your payment shortly and begin preparing your piece.
+                  We have your order and transfer receipt. Once we confirm your payment, we&apos;ll bake it fresh for {neededText(completedOrder)}.
                 </p>
               </div>
 
@@ -391,7 +404,7 @@ export default function CheckoutPage() {
                   type="button"
                   disabled={downloadingInvoice}
                   onClick={downloadInvoice}
-                  className="mt-1 min-h-[44px] px-3 rounded-xl text-sm font-bold text-[#BD4935] hover:bg-[#FCEBE7] inline-flex items-center gap-2 transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BD4935]"
+                  className="mt-1 min-h-[44px] px-3 rounded-xl text-sm font-bold text-[#BD4935] hover:bg-[#FDF3F0] inline-flex items-center gap-2 transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BD4935]"
                 >
                   {downloadingInvoice ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
                   {downloadingInvoice ? 'Preparing invoice…' : 'Download invoice (PDF)'}
@@ -410,11 +423,11 @@ export default function CheckoutPage() {
                 </Link>
                 <a
                   href={`https://wa.me/${settings.whatsappNumber}?text=${encodeURIComponent(
-                    `Hello Bextery Bites! I just placed Order ${completedOrder.orderCode} (${formatNaira(completedOrder.total)}) and uploaded my bank transfer receipt on the website.`
+                    `Hello Bextery Bites! I just placed Order ${completedOrder.orderCode} (${formatNaira(completedOrder.total)}, needed ${neededText(completedOrder)}) and uploaded my bank transfer receipt on the website.`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 min-h-[48px] px-5 rounded-xl border border-[#BD4935] text-[#BD4935] hover:bg-[#FCEBE7] text-sm font-bold flex items-center justify-center gap-2 transition-colors"
+                  className="flex-1 min-h-[48px] px-5 rounded-xl border border-[#BD4935] text-[#BD4935] hover:bg-[#FDF3F0] text-sm font-bold flex items-center justify-center gap-2 transition-colors"
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>Let us know on WhatsApp</span>
@@ -423,39 +436,39 @@ export default function CheckoutPage() {
             </div>
           ) : items.length === 0 ? (
             <div className="max-w-lg mx-auto bg-white rounded-2xl border border-[#D0B7B2] p-10 text-center space-y-5">
-              <div className="w-14 h-14 rounded-2xl bg-[#FCEBE7] text-[#BD4935] mx-auto flex items-center justify-center">
+              <div className="w-14 h-14 rounded-2xl bg-[#FDF3F0] text-[#BD4935] mx-auto flex items-center justify-center">
                 <ShoppingBag className="w-7 h-7" />
               </div>
               <div className="space-y-1.5">
                 <h1 className="font-display text-2xl font-bold text-[#4F4140]">
-                  Your cart is empty
+                  Your basket is empty
                 </h1>
                 <p className="text-sm text-[#7A5340]">
                   Add cakes or pastries from our menu before heading to checkout.
                 </p>
               </div>
               <Link
-                href="/#shop"
+                href="/#menu"
                 className="inline-flex items-center justify-center min-h-[48px] px-6 rounded-xl bg-[#BD4935] hover:bg-[#3B2F2E] text-white text-sm font-bold transition-colors"
               >
-                Browse the collection
+                See the menu
               </Link>
             </div>
           ) : (
             <div className="space-y-8">
               <div className="space-y-2">
                 <Link
-                  href="/#shop"
+                  href="/#menu"
                   className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#7A5340] hover:text-[#BD4935] py-1"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>Continue shopping</span>
                 </Link>
                 <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#3B2F2E]">
-                  Checkout and bank transfer
+                  Checkout
                 </h1>
                 <p className="text-sm text-[#7A5340]">
-                  Pay directly into Bextery Bites&apos;s bank account and upload your transfer receipt to lock in your order.
+                  Choose when you need it, transfer the total to our account, then upload your receipt.
                 </p>
               </div>
 
@@ -465,11 +478,11 @@ export default function CheckoutPage() {
                   className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-sm text-amber-950 space-y-2"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <p className="font-bold">Your cart was updated with current prices and stock</p>
+                    <p className="font-bold">Your basket was updated with current prices and stock</p>
                     <button
                       type="button"
                       onClick={() => setCartChanges([])}
-                      aria-label="Dismiss cart update notice"
+                      aria-label="Dismiss basket update notice"
                       className="min-w-[44px] min-h-[44px] -m-2.5 rounded-lg flex items-center justify-center hover:bg-amber-100"
                     >
                       <X className="w-4 h-4" />
@@ -490,8 +503,104 @@ export default function CheckoutPage() {
                 <div className="lg:col-span-7 space-y-6">
                   <section className="bg-white rounded-2xl border border-[#D0B7B2] p-5 sm:p-6 space-y-4">
                     <h2 className="font-display text-xl font-bold text-[#4F4140]">
-                      1. Delivery details
+                      1. Your order details
                     </h2>
+
+                    <NeededFields
+                      id="neededOn"
+                      label="Date you need it *"
+                      day={neededOn}
+                      time={neededTime}
+                      onDayChange={(d) => {
+                        setNeededOn(d)
+                        clearError('neededOn')
+                      }}
+                      onTimeChange={setNeededTime}
+                      rules={rules}
+                      kind="menu"
+                      now={settingsLoadedAt}
+                      error={errors.neededOn}
+                    />
+
+                    <div>
+                      <label htmlFor="deliveryZone" className="block text-xs font-bold text-[#4F4140] mb-1">
+                        Pickup or delivery area *
+                      </label>
+                      {savedZones === null ? (
+                        <div
+                          role="status"
+                          className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D0B7B2] bg-[#F4E6E2] text-sm text-[#7A5340] flex items-center gap-2"
+                        >
+                          {paymentStatus !== 'error' && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                          {paymentStatus === 'error'
+                            ? 'Couldn’t load delivery options. Use “Try again” below.'
+                            : 'Loading delivery options…'}
+                        </div>
+                      ) : zones.length === 0 ? (
+                        <p className="w-full p-3.5 rounded-xl border border-amber-300 bg-amber-50 text-sm text-amber-950">
+                          Delivery options haven&apos;t been set up yet. Message us on WhatsApp to arrange pickup or delivery.
+                        </p>
+                      ) : (
+                        <select
+                          id="deliveryZone"
+                          value={selectedZoneId}
+                          onChange={(e) => {
+                            setSelectedZoneId(e.target.value)
+                            clearError('deliveryZone')
+                          }}
+                          aria-invalid={fieldA11y('deliveryZone')['aria-invalid']}
+                          aria-describedby={fieldA11y('deliveryZone')['aria-describedby']}
+                          className={`w-full min-h-[44px] px-3.5 rounded-xl border ${fieldA11y('deliveryZone').borderClass} bg-[#FAF3F1] text-sm font-medium`}
+                        >
+                          {zones.map((zone) => {
+                            const fee = zoneFee(zone, subtotal - discount)
+                            return (
+                              <option key={zone.id} value={zone.id}>
+                                {zone.label} ({fee === 0 ? 'Free' : formatNaira(fee)}){zone.eta ? ` · ${zone.eta}` : ''}
+                              </option>
+                            )
+                          })}
+                        </select>
+                      )}
+                      {selectedZone && (selectedZone.note || (selectedZone.freeOver && deliveryFee > 0)) && (
+                        <div className="mt-1.5 space-y-0.5 text-xs text-[#7A5340] leading-relaxed">
+                          {selectedZone.note && <p>{selectedZone.note}</p>}
+                          {selectedZone.freeOver && deliveryFee > 0 ? (
+                            <p className="font-semibold text-[#BD4935]">
+                              Add {formatNaira(selectedZone.freeOver - (subtotal - discount))} more for free delivery.
+                            </p>
+                          ) : null}
+                        </div>
+                      )}
+                      {errors.deliveryZone && (
+                        <p id="deliveryZone-error" className="text-xs text-[#B42318] mt-1">{errors.deliveryZone}</p>
+                      )}
+                    </div>
+
+                    {!isPickup && (
+                    <div>
+                      <label htmlFor="address" className="block text-xs font-bold text-[#4F4140] mb-1">
+                        Delivery address, hostel or landmark *
+                      </label>
+                      <textarea
+                        id="address"
+                        autoComplete="street-address"
+                        rows={2}
+                        value={address}
+                        onChange={(e) => {
+                          setAddress(e.target.value)
+                          clearError('address')
+                        }}
+                        aria-invalid={fieldA11y('address')['aria-invalid']}
+                        aria-describedby={fieldA11y('address')['aria-describedby']}
+                        placeholder="e.g. Queen Idia Hall, University of Ibadan"
+                        className={`w-full p-3.5 rounded-xl border ${fieldA11y('address').borderClass} bg-[#FAF3F1] text-sm`}
+                      />
+                      {errors.address && (
+                        <p id="address-error" className="text-xs text-[#B42318] mt-1">{errors.address}</p>
+                      )}
+                    </div>
+                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
@@ -565,93 +674,15 @@ export default function CheckoutPage() {
                     </div>
 
                     <div>
-                      <label htmlFor="deliveryZone" className="block text-xs font-bold text-[#4F4140] mb-1">
-                        Delivery location *
-                      </label>
-                      {savedZones === null ? (
-                        <div
-                          role="status"
-                          className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D0B7B2] bg-[#F4E6E2] text-sm text-[#7A5340] flex items-center gap-2"
-                        >
-                          {paymentStatus !== 'error' && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-                          {paymentStatus === 'error'
-                            ? 'Couldn’t load delivery options. Use “Try again” below.'
-                            : 'Loading delivery options…'}
-                        </div>
-                      ) : zones.length === 0 ? (
-                        <p className="w-full p-3.5 rounded-xl border border-amber-300 bg-amber-50 text-sm text-amber-950">
-                          Delivery options haven&apos;t been set up yet. Message us on WhatsApp to arrange delivery.
-                        </p>
-                      ) : (
-                        <select
-                          id="deliveryZone"
-                          value={selectedZoneId}
-                          onChange={(e) => {
-                            setSelectedZoneId(e.target.value)
-                            clearError('deliveryZone')
-                          }}
-                          aria-invalid={fieldA11y('deliveryZone')['aria-invalid']}
-                          aria-describedby={fieldA11y('deliveryZone')['aria-describedby']}
-                          className={`w-full min-h-[44px] px-3.5 rounded-xl border ${fieldA11y('deliveryZone').borderClass} bg-[#FAF3F1] text-sm font-medium`}
-                        >
-                          {zones.map((zone) => {
-                            const fee = zoneFee(zone, subtotal - discount)
-                            return (
-                              <option key={zone.id} value={zone.id}>
-                                {zone.label} ({fee === 0 ? 'Free' : formatNaira(fee)}){zone.eta ? ` · ${zone.eta}` : ''}
-                              </option>
-                            )
-                          })}
-                        </select>
-                      )}
-                      {selectedZone && (selectedZone.note || (selectedZone.freeOver && deliveryFee > 0)) && (
-                        <div className="mt-1.5 space-y-0.5 text-xs text-[#7A5340] leading-relaxed">
-                          {selectedZone.note && <p>{selectedZone.note}</p>}
-                          {selectedZone.freeOver && deliveryFee > 0 ? (
-                            <p className="font-semibold text-[#BD4935]">
-                              Add {formatNaira(selectedZone.freeOver - (subtotal - discount))} more for free delivery.
-                            </p>
-                          ) : null}
-                        </div>
-                      )}
-                      {errors.deliveryZone && (
-                        <p id="deliveryZone-error" className="text-xs text-[#B42318] mt-1">{errors.deliveryZone}</p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label htmlFor="address" className="block text-xs font-bold text-[#4F4140] mb-1">
-                        Delivery address, hostel or landmark *
-                      </label>
-                      <textarea
-                        id="address"
-                        autoComplete="street-address"
-                        rows={2}
-                        value={address}
-                        onChange={(e) => {
-                          setAddress(e.target.value)
-                          clearError('address')
-                        }}
-                        aria-invalid={fieldA11y('address')['aria-invalid']}
-                        aria-describedby={fieldA11y('address')['aria-describedby']}
-                        placeholder="e.g. 14 Admiralty Way, Lekki Phase 1, Lagos"
-                        className={`w-full p-3.5 rounded-xl border ${fieldA11y('address').borderClass} bg-[#FAF3F1] text-sm`}
-                      />
-                      {errors.address && (
-                        <p id="address-error" className="text-xs text-[#B42318] mt-1">{errors.address}</p>
-                      )}
-                    </div>
-
-                    <div>
                       <label htmlFor="notes" className="block text-xs font-bold text-[#4F4140] mb-1">
-                        Delivery instructions <span className="font-normal text-[#7A5340]">(optional)</span>
+                        Notes for the bakery <span className="font-normal text-[#7A5340]">(optional)</span>
                       </label>
                       <input
                         id="notes"
                         type="text"
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
-                        placeholder="e.g. Call me before dispatch rider leaves"
+                        placeholder="e.g. Nut allergy, or call me before the rider leaves"
                         className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#B89B95] bg-[#FAF3F1] text-sm"
                       />
                     </div>
@@ -661,7 +692,7 @@ export default function CheckoutPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <h2 className="font-display text-xl font-bold text-[#4F4140]">
-                          2. Direct bank transfer
+                          2. Pay by bank transfer
                         </h2>
                         <p className="text-xs text-[#7A5340] mt-0.5">
                           {paymentReady ? (
@@ -680,9 +711,9 @@ export default function CheckoutPage() {
                         aria-label="Loading bank details"
                         className="bg-[#4F4140] rounded-2xl p-5 space-y-3 animate-pulse"
                       >
-                        <div className="h-4 w-1/3 rounded-md bg-[#1F5550]" />
-                        <div className="h-4 w-1/2 rounded-md bg-[#1F5550]" />
-                        <div className="h-8 w-2/3 rounded-md bg-[#1F5550]" />
+                        <div className="h-4 w-1/3 rounded-md bg-[#6B5957]" />
+                        <div className="h-4 w-1/2 rounded-md bg-[#6B5957]" />
+                        <div className="h-8 w-2/3 rounded-md bg-[#6B5957]" />
                       </div>
                     )}
 
@@ -739,7 +770,7 @@ export default function CheckoutPage() {
                         </div>
                       </div>
 
-                      <div className="pt-3 border-t border-[#1F5550] flex items-center justify-between gap-3">
+                      <div className="pt-3 border-t border-[#6B5957] flex items-center justify-between gap-3">
                         <div>
                           <span className="text-xs text-[#EDE0DC] block">Account number</span>
                           <strong className="text-2xl font-extrabold tracking-wider text-[#E8A89A] tabular-nums">
@@ -749,7 +780,7 @@ export default function CheckoutPage() {
                         <button
                           type="button"
                           onClick={handleCopyAccount}
-                          className="min-h-[44px] px-4 rounded-xl bg-[#BD4935] hover:bg-[#9A684D] border border-[#E8A89A]/40 text-xs font-bold text-white flex items-center gap-1.5 transition-colors"
+                          className="min-h-[44px] px-4 rounded-xl bg-[#BD4935] hover:bg-[#3B2F2E] border border-[#E8A89A]/40 text-xs font-bold text-white flex items-center gap-1.5 transition-colors"
                         >
                           {copiedAccount ? <Check className="w-4 h-4 text-[#B8F0CF]" /> : <Copy className="w-4 h-4" />}
                           <span>{copiedAccount ? 'Copied' : 'Copy'}</span>
@@ -790,6 +821,8 @@ export default function CheckoutPage() {
                       {receiptPreview && (
                         <div className="mt-3 flex items-center gap-3 p-3 rounded-xl bg-[#F4E6E2] border border-[#D0B7B2]">
                           <img
+                            width={64}
+                            height={64}
                             src={receiptPreview}
                             alt="Uploaded receipt preview"
                             className="w-16 h-16 rounded-lg object-cover border border-[#D0B7B2]"
@@ -855,7 +888,7 @@ export default function CheckoutPage() {
 
                   <div className="pt-4 border-t border-[#D0B7B2]">
                     {appliedCoupon && couponResult?.ok ? (
-                      <div className="flex items-center justify-between gap-3 rounded-xl bg-[#FCEBE7] border border-[#BD4935]/20 px-3 py-2 text-sm">
+                      <div className="flex items-center justify-between gap-3 rounded-xl bg-[#FDF3F0] border border-[#BD4935]/20 px-3 py-2 text-sm">
                         <span className="flex items-center gap-2 min-w-0 text-[#BD4935]">
                           <Tag className="w-4 h-4 shrink-0" aria-hidden="true" />
                           <span className="truncate">
@@ -906,7 +939,7 @@ export default function CheckoutPage() {
                             type="button"
                             onClick={handleApplyCoupon}
                             disabled={checkingCoupon}
-                            className="min-h-[44px] px-4 rounded-xl border border-[#BD4935] text-[#BD4935] hover:bg-[#FCEBE7] text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-[#BD4935] outline-none"
+                            className="min-h-[44px] px-4 rounded-xl border border-[#BD4935] text-[#BD4935] hover:bg-[#FDF3F0] text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-[#BD4935] outline-none"
                           >
                             {checkingCoupon && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                             <span>{checkingCoupon ? 'Checking...' : 'Apply'}</span>
@@ -937,12 +970,18 @@ export default function CheckoutPage() {
                     )}
                     <div className="flex justify-between text-[#7A5340]">
                       <span className="min-w-0 truncate pr-3">
-                        Delivery{selectedZone ? ` · ${selectedZone.label}` : ''}
+                        {isPickup ? 'Pickup' : `Delivery${selectedZone ? ` · ${selectedZone.label}` : ''}`}
                       </span>
                       <span className="font-semibold text-[#4F4140] tabular-nums">
                         {!selectedZone ? 'Not chosen' : deliveryFee === 0 ? 'Free' : formatNaira(deliveryFee)}
                       </span>
                     </div>
+                    {neededOn && (
+                      <div className="flex justify-between text-[#7A5340]">
+                        <span>Needed</span>
+                        <span className="font-semibold text-[#4F4140]">{neededText({ neededOn, neededTime })}</span>
+                      </div>
+                    )}
                     <div className="pt-3 border-t border-[#D0B7B2] flex justify-between items-baseline">
                       <span className="font-bold text-[#4F4140]">Total to pay</span>
                       <span className="font-display text-2xl font-bold text-[#BD4935] tabular-nums">

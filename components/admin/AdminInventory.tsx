@@ -47,7 +47,7 @@ interface Props {
   onRefresh: () => Promise<void>
 }
 
-/** Rules allow up to 200 options per product (e.g. 10 colours × 20 sizes). */
+/** Rules allow up to 200 options per product (e.g. 10 flavours × 20 sizes). */
 const MAX_OPTIONS = 200
 
 interface VariantDraft {
@@ -56,7 +56,7 @@ interface VariantDraft {
   size: string
   /** Blank means "same as the product price". */
   price: string
-  /** What one piece of this option costs you. Blank means "same as the product's cost". */
+  /** What one of this option costs you. Blank means "same as the product's cost". */
   cost: string
   stock: string
   imageUrl: string
@@ -78,7 +78,7 @@ function parseCost(text: string): number | null {
 function marginText(price: number, cost: number): string {
   const profit = price - cost
   const pct = price > 0 ? Math.round((profit / price) * 100) : 0
-  return `${formatNaira(Math.abs(profit))} ${profit < 0 ? 'loss' : 'profit'} per piece (${pct}%)`
+  return `${formatNaira(Math.abs(profit))} ${profit < 0 ? 'loss' : 'profit'} each (${pct}%)`
 }
 
 /** Firestore documents cap at 1 MB; inline (non-Storage) photos count towards it. */
@@ -93,16 +93,16 @@ interface ProductFormState {
   categoryId: string
   collectionId: string
   price: string
-  /** Private: what one piece costs you to make or buy. */
+  /** Private: what one costs you to make. */
   cost: string
   stock: string
   tag: string
   description: string
-  /** Every photo of the piece in display order; the first is the cover. */
+  /** Every photo of the item in display order; the first is the cover. */
   photos: string[]
   active: boolean
   featured: boolean
-  /** Sale on this piece: none, a percentage off, or a Naira amount off. */
+  /** Sale on this item: none, a percentage off, or a Naira amount off. */
   saleType: 'none' | 'percent' | 'amount'
   saleValue: string
 }
@@ -116,7 +116,7 @@ const EMPTY_FORM: ProductFormState = {
   stock: '5',
   tag: '',
   description: '',
-  // No default photo: a new piece must never go live wearing another bag's picture.
+  // No default photo: a new item must never go live with another cake's picture.
   photos: [],
   active: true,
   featured: false,
@@ -133,15 +133,15 @@ function validateVariants(drafts: VariantDraft[]): string {
   const withColor = drafts.filter((d) => d.color.trim()).length
   const withSize = drafts.filter((d) => d.size.trim()).length
   if (drafts.some((d) => !d.color.trim() && !d.size.trim())) {
-    return 'Each option needs a colour, a size, or both.'
+    return 'Each option needs a flavour, a size, or both.'
   }
-  // Mixed rows can't be chosen on the storefront: "Gold" next to a blank colour has no button.
-  if (withColor > 0 && withColor < drafts.length) return 'Give every option a colour, or leave colour blank on all of them.'
+  // Mixed rows can't be chosen on the storefront: "Red velvet" next to a blank flavour has no button.
+  if (withColor > 0 && withColor < drafts.length) return 'Give every option a flavour, or leave flavour blank on all of them.'
   if (withSize > 0 && withSize < drafts.length) return 'Give every option a size, or leave size blank on all of them.'
   const seen = new Set<string>()
   for (const d of drafts) {
     const key = `${d.color.trim().toLowerCase()}|${d.size.trim().toLowerCase()}`
-    if (seen.has(key)) return `"${variantLabel(d)}" is listed twice. Each colour and size combination should appear once.`
+    if (seen.has(key)) return `"${variantLabel(d)}" is listed twice. Each flavour and size combination should appear once.`
     seen.add(key)
     const stock = Number(d.stock)
     if (!Number.isInteger(stock) || stock < 0) return `Stock for "${variantLabel(d)}" must be 0 or a whole number.`
@@ -241,7 +241,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
     if (files.length === 0) return
     const room = MAX_PRODUCT_IMAGES - form.photos.length
     if (room <= 0) {
-      setFormError(`A piece can have up to ${MAX_PRODUCT_IMAGES} photos. Remove one to add another.`)
+      setFormError(`An item can have up to ${MAX_PRODUCT_IMAGES} photos. Remove one to add another.`)
       return
     }
     const tooBig = files.filter((f) => f.size > 5 * 1024 * 1024)
@@ -280,11 +280,11 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
       return
     }
     if (form.photos.length >= MAX_PRODUCT_IMAGES) {
-      setFormError(`A piece can have up to ${MAX_PRODUCT_IMAGES} photos. Remove one to add another.`)
+      setFormError(`An item can have up to ${MAX_PRODUCT_IMAGES} photos. Remove one to add another.`)
       return
     }
     if (form.photos.includes(url)) {
-      setFormError('That photo is already on this piece.')
+      setFormError('That photo is already on this item.')
       return
     }
     setForm((f) => ({ ...f, photos: [...f.photos, url] }))
@@ -310,7 +310,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
     setForm((f) => ({ ...f, variants: f.variants.map((v) => (v.id === id ? { ...v, ...patch } : v)) }))
   }
 
-  /** Appends generated sizes, skipping any colour + size already listed. */
+  /** Appends generated sizes, skipping any flavour + size already listed. */
   function addGeneratedOptions(generated: GeneratedOption[]) {
     const key = (c: string, s: string) => `${c.trim().toLowerCase()}|${s.trim().toLowerCase()}`
     // A single empty starter row is replaced rather than kept as a blank option.
@@ -618,7 +618,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                         ? 'bg-neutral-200 text-neutral-700'
                         : product.stock <= 0
                         ? 'bg-red-100 text-[#B42318]'
-                        : 'bg-[#FCEBE7] text-[#BD4935]'
+                        : 'bg-[#FDF3F0] text-[#BD4935]'
                     }`}
                   >
                     {!product.active
@@ -717,7 +717,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
             className="bg-white rounded-2xl border border-[#D0B7B2] max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#D0B7B2] pb-3">
               <h3 id="product-modal-title" className="font-display text-xl font-bold text-[#4F4140]">
-                {form.id ? 'Edit product' : 'Add a new piece'}
+                {form.id ? 'Edit product' : 'Add a new bake'}
               </h3>
               <button
                 type="button"
@@ -746,7 +746,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                       <li key={`${url.slice(0, 80)}-${i}`} className="relative rounded-xl overflow-hidden border border-[#D0B7B2] bg-[#EAD5CE]">
                         <img src={url} alt={i === 0 ? 'Cover photo' : `Photo ${i + 1}`} width={120} height={150} className="w-full aspect-[4/5] object-cover" />
                         {i === 0 && (
-                          <span className="absolute top-1 left-1 bg-[#BD4935] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-md">Cover</span>
+                          <span className="absolute top-1 left-1 bg-[#BD4935] text-white text-xs font-bold px-1.5 py-0.5 rounded-md">Cover</span>
                         )}
                         <button
                           type="button"
@@ -774,7 +774,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                               onClick={() => movePhoto(i, 0)}
                               aria-label={`Make photo ${i + 1} the cover`}
                               title="Make cover"
-                              className="flex-1 min-h-[44px] grid place-items-center text-[#8A6A12] hover:bg-[#F4E6E2]"
+                              className="flex-1 min-h-[44px] grid place-items-center text-[#6F5410] hover:bg-[#F4E6E2]"
                             >
                               <Star className="w-4 h-4" />
                             </button>
@@ -798,7 +798,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                     htmlFor="prod-img-upload"
                     aria-disabled={uploadingImg || form.photos.length >= MAX_PRODUCT_IMAGES}
                     className={`inline-flex items-center justify-center gap-2 min-h-[44px] px-3.5 rounded-xl border border-[#BD4935] text-[#BD4935] text-xs font-bold shrink-0 focus-within:ring-2 focus-within:ring-[#BD4935] ${
-                      uploadingImg || form.photos.length >= MAX_PRODUCT_IMAGES ? 'opacity-50 cursor-not-allowed' : 'hover:bg-[#FCEBE7] cursor-pointer'
+                      uploadingImg || form.photos.length >= MAX_PRODUCT_IMAGES ? 'opacity-50 cursor-not-allowed' : 'hover:bg-[#FDF3F0] cursor-pointer'
                     }`}
                   >
                     {uploadingImg ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
@@ -855,7 +855,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                     type="text"
                     value={form.name}
                     onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                    placeholder="e.g. Dupree Midi"
+                    placeholder="e.g. Red velvet cake"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0B7B2] bg-[#FAF3F1] text-sm"
                   />
                 </div>
@@ -896,7 +896,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                     ))}
                   </select>
                   <p id="prod-col-hint" className="mt-1 text-xs text-[#7A5340]">
-                    Choose None to sell this piece on its own, without a collection label. Add or rename categories and collections in Catalogue.
+                    Choose None to sell this item on its own, without a collection label. Add or rename categories and collections in Catalogue.
                   </p>
                 </div>
               </div>
@@ -912,7 +912,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                     min="1"
                     value={form.price}
                     onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))}
-                    placeholder="45000"
+                    placeholder="8000"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0B7B2] bg-[#FAF3F1] text-sm"
                   />
                 </div>
@@ -928,7 +928,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                     disabled={costsError}
                     value={form.cost}
                     onChange={(e) => setForm((f) => ({ ...f, cost: e.target.value }))}
-                    placeholder="e.g. 28000"
+                    placeholder="e.g. 4500"
                     aria-describedby="prod-cost-hint"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0B7B2] bg-[#FAF3F1] text-sm disabled:opacity-60"
                   />
@@ -957,7 +957,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                     type="text"
                     value={form.tag}
                     onChange={(e) => setForm((f) => ({ ...f, tag: e.target.value }))}
-                    placeholder="Signature"
+                    placeholder="Bestseller"
                     className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0B7B2] bg-[#FAF3F1] text-sm"
                   />
                 </div>
@@ -1037,7 +1037,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                 </p>
               </fieldset>
 
-              {/* Colour & size options */}
+              {/* Flavour & size options */}
               <div className="rounded-xl border border-[#D0B7B2] p-3.5 space-y-3">
                 <label className="flex items-start gap-2.5 cursor-pointer">
                   <input
@@ -1048,7 +1048,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                   />
                   <span>
                     <span className="block text-sm font-semibold text-[#4F4140]">
-                      Comes in different colours or sizes
+                      Comes in different flavours or sizes
                     </span>
                     <span className="block text-xs text-[#7A5340] leading-relaxed">
                       Customers pick an option before adding to cart. Each option has its own stock, and can
@@ -1091,7 +1091,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                             <div className="flex-1 min-w-0 grid grid-cols-2 gap-2">
                               <div>
                                 <label htmlFor={`var-color-${v.id}`} className="block text-xs font-semibold mb-1">
-                                  Colour
+                                  Flavour
                                 </label>
                                 <input
                                   id={`var-color-${v.id}`}
@@ -1099,7 +1099,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                                   value={v.color}
                                   maxLength={40}
                                   onChange={(e) => updateVariant(v.id, { color: e.target.value })}
-                                  placeholder="e.g. Gold"
+                                  placeholder="e.g. Red velvet"
                                   className="w-full min-h-[44px] px-3 rounded-lg border border-[#D0B7B2] bg-white text-sm"
                                 />
                               </div>
@@ -1113,7 +1113,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                                   value={v.size}
                                   maxLength={40}
                                   onChange={(e) => updateVariant(v.id, { size: e.target.value })}
-                                  placeholder="e.g. Midi"
+                                  placeholder="e.g. 8-inch"
                                   className="w-full min-h-[44px] px-3 rounded-lg border border-[#D0B7B2] bg-white text-sm"
                                 />
                               </div>
@@ -1197,7 +1197,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                       <button
                         type="button"
                         onClick={() => setForm((f) => ({ ...f, variants: [...f.variants, emptyVariant()] }))}
-                        className="min-h-[44px] px-3.5 rounded-xl border border-[#BD4935]/40 text-[#BD4935] hover:bg-[#FCEBE7] text-xs font-bold flex items-center gap-1.5"
+                        className="min-h-[44px] px-3.5 rounded-xl border border-[#BD4935]/40 text-[#BD4935] hover:bg-[#FDF3F0] text-xs font-bold flex items-center gap-1.5"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Add option</span>
@@ -1241,7 +1241,7 @@ export function AdminInventory({ products, catalog, costs, costsError, onRefresh
                     onChange={(e) => setForm((f) => ({ ...f, featured: e.target.checked }))}
                     className="w-4 h-4 accent-[#BD4935]"
                   />
-                  <span className="font-semibold">Featured piece</span>
+                  <span className="font-semibold">Featured bake</span>
                 </label>
               </div>
 

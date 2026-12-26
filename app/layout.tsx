@@ -6,6 +6,7 @@ import { CartDrawer } from "@/components/CartDrawer";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://bexterybites.com.ng"),
+  alternates: { canonical: "./" },
   title: {
     default: "Bextery Bites | Premier Cake Shop & Healthy Pastries in Ibadan",
     template: "%s | Bextery Bites - Cake Shop Ibadan",
@@ -90,7 +91,6 @@ export default function RootLayout({
   return (
     <html lang="en" className="h-full antialiased">
       <head>
-        <link rel="canonical" href="https://bexterybites.com.ng" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{

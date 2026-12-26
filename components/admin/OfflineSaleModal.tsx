@@ -13,12 +13,27 @@ import { formatOrderNumber } from '@/lib/orderNumber'
 import { formatNaira } from '@/lib/defaults'
 import { useCart } from '@/context/CartContext'
 import { findVariant, hasVariants, variantLabel, variantPrice } from '@/lib/variants'
-import type { Discount, Order, OrderItem, OrderStatus, PaymentMethod, Product } from '@/types/store'
+import type { Discount, NeededTime, Order, OrderItem, OrderStatus, PaymentMethod, Product } from '@/types/store'
 import { salePriceOf } from '@/lib/discounts'
 import { parsePhone } from '@/lib/phone'
+import { TIME_SLOTS } from '@/lib/schedule'
+
+/** Details carried over from a custom order request. */
+export interface SalePrefill {
+  customerName: string
+  customerPhone: string
+  itemName: string
+  price: string
+  neededOn: string
+  neededTime: NeededTime
+  address: string
+  notes: string
+}
 
 interface Props {
   open: boolean
+  /** Opens as a custom order with a deposit instead of a blank sale. Keep the object stable. */
+  prefill?: SalePrefill | null
   products: Product[]
   onClose: () => void
   onSaved: () => Promise<void>
@@ -29,7 +44,7 @@ interface Props {
 interface LineItemDraft {
   key: string
   productId: string
-  /** Required when the product has colour/size options. */
+  /** Required when the product has flavour/size options. */
   variantId: string
   customName: string
   quantity: string
@@ -43,6 +58,7 @@ const OFFLINE_SOURCES = [
   'TikTok',
   'Pop-up / Market',
   'Phone / Referral',
+  'Website custom order',
   'Other',
 ]
 
@@ -59,10 +75,10 @@ type OfflineOrderStatus = Extract<
 >
 
 const OFFLINE_STATUSES: { value: OfflineOrderStatus; label: string }[] = [
-  { value: 'delivered', label: 'Delivered (Completed)' },
-  { value: 'payment_confirmed', label: 'Payment confirmed (awaiting pickup or dispatch)' },
-  { value: 'processing', label: 'Processing / Packaging' },
-  { value: 'dispatched', label: 'Dispatched' },
+  { value: 'delivered', label: 'Already handed over' },
+  { value: 'payment_confirmed', label: 'Confirmed, to be baked' },
+  { value: 'processing', label: 'Baking now' },
+  { value: 'dispatched', label: 'Out for delivery or ready for pickup' },
 ]
 
 function todayDateInput(): string {
@@ -92,7 +108,7 @@ function createInitialLine(products: Product[]): LineItemDraft {
   }
 }
 
-export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }: Props) {
+export function OfflineSaleModal({ open, prefill, products, onClose, onSaved, onCreated }: Props) {
   const { showToast } = useCart()
   const [lines, setLines] = useState<LineItemDraft[]>([])
   const [customerName, setCustomerName] = useState('')
@@ -105,6 +121,8 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
   const [discountType, setDiscountType] = useState<Discount['type']>('amount')
   const [discountValue, setDiscountValue] = useState('')
   const [address, setAddress] = useState('')
+  const [neededOn, setNeededOn] = useState('')
+  const [neededTime, setNeededTime] = useState<NeededTime>('morning')
   const [notes, setNotes] = useState('')
   const [deductStock, setDeductStock] = useState(true)
   const [paymentMode, setPaymentMode] = useState<'full' | 'part'>('full')
@@ -116,24 +134,30 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
 
   useEffect(() => {
     if (!open) return
-    setLines([createInitialLine(products)])
-    setCustomerName('')
-    setCustomerPhone('')
-    setOfflineSource(OFFLINE_SOURCES[0])
-    setPaymentMethod('cash')
-    setStatus('delivered')
+    setLines([
+      prefill
+        ? { ...createInitialLine([]), customName: prefill.itemName, unitPrice: prefill.price }
+        : createInitialLine(products),
+    ])
+    setCustomerName(prefill?.customerName ?? '')
+    setCustomerPhone(prefill?.customerPhone ?? '')
+    setOfflineSource(prefill ? 'Website custom order' : OFFLINE_SOURCES[0])
+    setPaymentMethod(prefill ? 'bank_transfer' : 'cash')
+    setStatus(prefill ? 'payment_confirmed' : 'delivered')
     setSaleDate(todayDateInput())
     setDeliveryFee('0')
     setDiscountType('amount')
     setDiscountValue('')
-    setAddress('')
-    setNotes('')
+    setAddress(prefill?.address ?? '')
+    setNotes(prefill?.notes ?? '')
+    setNeededOn(prefill?.neededOn ?? '')
+    setNeededTime(prefill?.neededTime ?? 'morning')
     setDeductStock(true)
-    setPaymentMode('full')
+    setPaymentMode(prefill ? 'part' : 'full')
     setAmountPaidNow('')
     setReceiptUrl('')
     setError('')
-  }, [open, products])
+  }, [open, products, prefill])
 
   useEffect(() => {
     if (!open) return
@@ -300,6 +324,12 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
       return
     }
 
+    if (status !== 'delivered' && !neededOn) {
+      setError('Choose the date the buyer needs this, so it shows on the baking schedule.')
+      document.getElementById('offline-needed')?.focus()
+      return
+    }
+
     const today = todayDateInput()
     const soldAt = saleDate && saleDate !== today ? `${saleDate}T12:00:00.000Z` : undefined
 
@@ -326,6 +356,7 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
         receiptUrl: receiptUrl.trim(),
         deductStock: hasCatalogItems && deductStock,
         soldAt,
+        ...(status !== 'delivered' && neededOn ? { neededOn, neededTime } : {}),
         // Part payments keep a ledger; a full payment needs none (no list = settled).
         ...(paymentMode === 'part'
           ? {
@@ -351,7 +382,7 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#3B2F2E]/65 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#3B2F2E]/65 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="offline-sale-modal-title"
@@ -365,10 +396,12 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
         <div className="flex items-center justify-between border-b border-[#D0B7B2] pb-3">
           <div>
             <h3 id="offline-sale-modal-title" className="font-display text-xl font-bold text-[#4F4140]">
-              Record an offline sale
+              {prefill ? 'Confirm custom order' : 'Record an offline sale'}
             </h3>
             <p className="text-xs text-[#7A5340]">
-              Log an in-person, pop-up market, or DM purchase and optionally deduct inventory.
+              {prefill
+                ? 'Check the agreed price and enter the deposit. This adds the cake to your baking schedule.'
+                : 'Log a walk-in, market, phone or WhatsApp order. Orders still to be baked go on the baking schedule.'}
             </p>
           </div>
           <button
@@ -386,13 +419,13 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
           {/* Items Purchased */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-[#9A684D]">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#7A5340]">
                 Products bought *
               </span>
               <button
                 type="button"
                 onClick={addLine}
-                className="min-h-[44px] px-3 rounded-lg border border-[#BD4935]/40 text-[#BD4935] hover:bg-[#FCEBE7] text-xs font-bold flex items-center gap-1"
+                className="min-h-[44px] px-3 rounded-lg border border-[#BD4935]/40 text-[#BD4935] hover:bg-[#FDF3F0] text-xs font-bold flex items-center gap-1"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add item</span>
@@ -474,7 +507,7 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
                     return (
                       <div>
                         <label htmlFor={`offline-var-${line.key}`} className="block text-xs font-bold mb-1">
-                          Colour / size *
+                          Flavour / size *
                         </label>
                         <select
                           id={`offline-var-${line.key}`}
@@ -549,7 +582,7 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
 
             <div>
               <label htmlFor="offline-customer-phone" className="block text-xs font-bold mb-1">
-                Phone / WhatsApp (Optional)
+                Phone / WhatsApp (optional)
               </label>
               <input
                 id="offline-customer-phone"
@@ -614,6 +647,38 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
                 ))}
               </select>
             </div>
+
+            {status !== 'delivered' && (
+              <div>
+                <label htmlFor="offline-needed" className="block text-xs font-bold mb-1">
+                  Needed on *
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="offline-needed"
+                    type="date"
+                    value={neededOn}
+                    onChange={(e) => setNeededOn(e.target.value)}
+                    aria-invalid={Boolean(error) && !neededOn}
+                    className={`flex-1 min-w-0 min-h-[44px] px-3 rounded-xl border bg-[#FAF3F1] text-sm ${
+                      error && !neededOn ? 'border-[#B42318]' : 'border-[#D0B7B2]'
+                    }`}
+                  />
+                  <select
+                    aria-label="Time of day needed"
+                    value={neededTime}
+                    onChange={(e) => setNeededTime(e.target.value as NeededTime)}
+                    className="min-h-[44px] px-2 rounded-xl border border-[#D0B7B2] bg-[#FAF3F1] text-sm font-medium"
+                  >
+                    {TIME_SLOTS.map((t) => (
+                      <option key={t.value} value={t.value}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
 
             <div>
               <label htmlFor="offline-date" className="block text-xs font-bold mb-1">
@@ -681,7 +746,7 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
 
             <div>
               <label htmlFor="offline-address" className="block text-xs font-bold mb-1">
-                Pickup / Delivery Note (Optional)
+                Delivery address or pickup note (optional)
               </label>
               <input
                 id="offline-address"
@@ -697,14 +762,14 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
             <div>
               <label htmlFor="offline-notes" className="block text-xs font-bold mb-1">
-                Notes (Optional)
+                Notes (optional)
               </label>
               <input
                 id="offline-notes"
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Colour preference, who served them, etc."
+                placeholder="Message on the cake, allergies, who served them"
                 className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0B7B2] bg-[#FAF3F1] text-sm"
               />
             </div>
@@ -740,7 +805,7 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
 
           {/* Payment received */}
           <fieldset className="space-y-2.5">
-            <legend className="text-xs font-bold uppercase tracking-wider text-[#9A684D] mb-2">Payment received</legend>
+            <legend className="text-xs font-bold uppercase tracking-wider text-[#7A5340] mb-2">Payment received</legend>
             <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="How much has been paid">
               {(
                 [
@@ -753,7 +818,7 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
                   <label
                     key={opt.value}
                     className={`min-h-[44px] px-3 py-2.5 rounded-xl border cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-[#BD4935] ${
-                      active ? 'border-[#BD4935] bg-[#FCEBE7]' : 'border-[#D0B7B2] bg-[#FAF3F1] hover:border-[#BD4935]/50'
+                      active ? 'border-[#BD4935] bg-[#FDF3F0]' : 'border-[#D0B7B2] bg-[#FAF3F1] hover:border-[#BD4935]/50'
                     }`}
                   >
                     <input
@@ -853,7 +918,7 @@ export function OfflineSaleModal({ open, products, onClose, onSaved, onCreated }
               className="min-h-[44px] px-6 rounded-xl bg-[#BD4935] hover:bg-[#3B2F2E] text-white text-xs font-bold flex items-center gap-2 disabled:opacity-60"
             >
               {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{saving ? 'Saving...' : 'Save offline sale'}</span>
+              <span>{saving ? 'Saving...' : prefill ? 'Confirm order' : 'Save offline sale'}</span>
             </button>
           </div>
         </form>

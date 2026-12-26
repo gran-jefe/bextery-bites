@@ -29,7 +29,7 @@ export function lineUnitCost(order: Pick<Order, 'itemCosts'>, index: number, ite
 }
 
 export interface OrderCost {
-  /** Cost of the pieces whose cost is known. */
+  /** Cost of the items whose cost is known. */
   cost: number
   /** Units sold with no cost price, so their cost isn't counted. */
   uncostedUnits: number

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import {
   StockShortageError,
+  updateOrderNeeded,
   isStockDeducted,
   stockHeldByOrder,
   updateOrderStatus,
@@ -33,9 +34,11 @@ import { OfflineSaleModal } from '@/components/admin/OfflineSaleModal'
 import { OrderPayments } from '@/components/admin/OrderPayments'
 import { balanceDue, hasBalance } from '@/lib/payments'
 import { OrderDocumentDialog } from '@/components/admin/OrderDocumentDialog'
+import { TIME_SLOTS, byNeeded, dueText, isDay, neededText } from '@/lib/schedule'
 import { useDialogFocus } from '@/lib/useDialogFocus'
 import type {
   DeliveryZone,
+  NeededTime,
   Order,
   OrderChannel,
   OrderStatus,
@@ -66,10 +69,10 @@ const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
 
 const STATUS_LABELS: Record<OrderStatus, { label: string; badge: string }> = {
   pending_verification: { label: 'Pending verification', badge: 'bg-amber-100 text-amber-900' },
-  payment_confirmed: { label: 'Payment confirmed', badge: 'bg-[#FCEBE7] text-[#BD4935]' },
-  processing: { label: 'Processing', badge: 'bg-sky-100 text-sky-900' },
-  dispatched: { label: 'Dispatched', badge: 'bg-purple-100 text-purple-900' },
-  delivered: { label: 'Delivered', badge: 'bg-emerald-100 text-emerald-900' },
+  payment_confirmed: { label: 'Payment confirmed', badge: 'bg-[#FDF3F0] text-[#BD4935]' },
+  processing: { label: 'Baking', badge: 'bg-sky-100 text-sky-900' },
+  dispatched: { label: 'Out for delivery or ready', badge: 'bg-purple-100 text-purple-900' },
+  delivered: { label: 'Completed', badge: 'bg-emerald-100 text-emerald-900' },
   cancelled: { label: 'Cancelled', badge: 'bg-red-100 text-[#B42318]' },
 }
 
@@ -217,9 +220,9 @@ function TotalsWarning({ issues }: { issues: string[] }) {
 
 /** The single forward step offered for each status. Pending is handled via the receipt review. */
 const NEXT_STEP: Partial<Record<OrderStatus, { next: OrderStatus; label: string }>> = {
-  payment_confirmed: { next: 'processing', label: 'Start preparing' },
-  processing: { next: 'dispatched', label: 'Mark as dispatched' },
-  dispatched: { next: 'delivered', label: 'Mark as delivered' },
+  payment_confirmed: { next: 'processing', label: 'Start baking' },
+  processing: { next: 'dispatched', label: 'Send out or mark ready' },
+  dispatched: { next: 'delivered', label: 'Mark as completed' },
 }
 
 interface OrderActionsProps {
@@ -230,6 +233,7 @@ interface OrderActionsProps {
   noteDraft: string
   onNoteChange: (value: string) => void
   onStatusChange: (next: OrderStatus) => Promise<boolean>
+  onNeededChange: (day: string, time: NeededTime) => Promise<void>
   onOpenReceipt: () => void
   onOpenDocument: () => void
   onRequestCancel: () => void
@@ -247,12 +251,16 @@ function OrderActions({
   noteDraft,
   onNoteChange,
   onStatusChange,
+  onNeededChange,
   onOpenReceipt,
   onOpenDocument,
   onRequestCancel,
 }: OrderActionsProps) {
   const [moreOpen, setMoreOpen] = useState(false)
   const [dispatching, setDispatching] = useState(false)
+  const [day, setDay] = useState(order.neededOn ?? '')
+  const [time, setTime] = useState<NeededTime>(order.neededTime ?? 'morning')
+  const neededChanged = isDay(day) && (day !== order.neededOn || time !== order.neededTime)
   const step = NEXT_STEP[order.status]
   const isPending = order.status === 'pending_verification'
   const noteChanged = noteDraft.trim() !== (order.dispatchNote ?? '').trim()
@@ -277,7 +285,7 @@ function OrderActions({
         <div className="p-3.5 rounded-xl bg-[#FAF3F1] border border-[#D0B7B2] space-y-3">
           <div>
             <label htmlFor={dispatchNoteId} className="block text-xs font-bold text-[#4F4140] mb-1">
-              Rider or tracking note <span className="font-normal text-[#7A5340]">(optional)</span>
+              Rider or pickup note <span className="font-normal text-[#7A5340]">(optional)</span>
             </label>
             <input
               id={dispatchNoteId}
@@ -286,7 +294,7 @@ function OrderActions({
               maxLength={500}
               value={noteDraft}
               onChange={(e) => onNoteChange(e.target.value)}
-              placeholder="e.g. GIG waybill 1234567, or rider Tunde 0803 000 0000"
+              placeholder="e.g. Rider Tunde 0803 000 0000, or ready from 2pm"
               aria-describedby={`${dispatchNoteId}-hint`}
               className="w-full min-h-[44px] px-3 rounded-xl border border-[#B89B95] bg-white text-sm"
             />
@@ -297,7 +305,7 @@ function OrderActions({
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={() => advance('dispatched')} className={primaryClass}>
               {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Truck className="w-4 h-4 text-[#E8A89A]" />}
-              <span>{busy ? 'Updating…' : 'Confirm dispatch'}</span>
+              <span>{busy ? 'Updating…' : 'Confirm'}</span>
             </button>
             <button type="button" disabled={busy} onClick={() => setDispatching(false)} className={secondaryClass}>
               Back
@@ -376,6 +384,41 @@ function OrderActions({
           id={morePanelId}
           className="grid grid-cols-1 md:grid-cols-12 gap-4 pt-3 border-t border-[#F4E6E2]"
         >
+          <div className="md:col-span-12">
+            <label htmlFor={`needed-${order.id}`} className="block text-xs font-bold text-[#4F4140] mb-1">
+              Needed on
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <input
+                id={`needed-${order.id}`}
+                type="date"
+                value={day}
+                onChange={(e) => setDay(e.target.value)}
+                className="min-h-[44px] px-3 rounded-xl border border-[#D0B7B2] bg-[#FAF3F1] text-sm"
+              />
+              <select
+                aria-label="Time of day needed"
+                value={time}
+                onChange={(e) => setTime(e.target.value as NeededTime)}
+                className="min-h-[44px] px-3 rounded-xl border border-[#D0B7B2] bg-[#FAF3F1] text-sm"
+              >
+                {TIME_SLOTS.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={anyBusy || !neededChanged}
+                onClick={() => onNeededChange(day, time)}
+                className={`${secondaryClass} disabled:opacity-50 disabled:cursor-not-allowed`}
+              >
+                Save date
+              </button>
+            </div>
+          </div>
+
           <div className="md:col-span-7">
             <label htmlFor={noteId} className="block text-xs font-bold text-[#4F4140] mb-1">
               Delivery note <span className="font-normal text-[#7A5340]">(shown on the tracking page)</span>
@@ -387,7 +430,7 @@ function OrderActions({
                 maxLength={500}
                 value={noteDraft}
                 onChange={(e) => onNoteChange(e.target.value)}
-                placeholder="Rider, waybill or pickup details"
+                placeholder="Rider or pickup details"
                 className="flex-1 min-w-0 min-h-[44px] px-3 rounded-xl border border-[#D0B7B2] bg-[#FAF3F1] text-xs"
               />
               <button
@@ -475,12 +518,29 @@ export function AdminOrders({ orders, products, deliveryZones, settings, onRefre
   const owingTotal = owing.reduce((sum, o) => sum + balanceDue(o), 0)
   const onlineCount = orders.length - offlineCount
 
-  const filtered = orders.filter((o) => {
+  const [sortBy, setSortBy] = useState<'newest' | 'needed'>('newest')
+
+  const matching = orders.filter((o) => {
     const channel: OrderChannel = o.channel === 'offline' ? 'offline' : 'online'
     const matchesChannel = filterChannel === 'all' || channel === filterChannel
     const matchesStatus = filterStatus === 'all' || o.status === filterStatus
     return matchesChannel && matchesStatus && (!owingOnly || hasBalance(o))
   })
+  const filtered = sortBy === 'needed' ? [...matching].sort(byNeeded) : matching
+
+  async function handleNeededChange(order: Order, day: string, time: NeededTime) {
+    if (updatingId) return
+    setUpdatingId(order.id)
+    try {
+      await updateOrderNeeded(order, day, time)
+      await onRefresh()
+      showToast(`${order.orderCode} is now needed ${neededText({ neededOn: day, neededTime: time })}.`)
+    } catch {
+      showToast(`Could not change the date for ${order.orderCode}. Check your connection and try again.`, 'error')
+    } finally {
+      setUpdatingId(null)
+    }
+  }
 
   async function handleStatusChange(
     order: Order,
@@ -523,10 +583,10 @@ export function AdminOrders({ orders, products, deliveryZones, settings, onRefre
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-2xl font-bold text-[#4F4140]">
-            Orders and offline sales
+            Orders and sales
           </h2>
           <p className="text-xs text-[#7A5340]">
-            Verify online transfer receipts, record offline walk-in or DM sales, and update delivery status.
+            Check transfer receipts, record walk-in and WhatsApp sales, and move orders along.
           </p>
         </div>
 
@@ -554,6 +614,16 @@ export function AdminOrders({ orders, products, deliveryZones, settings, onRefre
                 {STATUS_LABELS[key].label} ({orders.filter((o) => o.status === key).length})
               </option>
             ))}
+          </select>
+
+          <select
+            aria-label="Sort orders"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as 'newest' | 'needed')}
+            className="min-h-[44px] px-3.5 rounded-xl border border-[#D0B7B2] bg-white text-xs font-bold"
+          >
+            <option value="newest">Newest first</option>
+            <option value="needed">Needed soonest</option>
           </select>
 
           {(owing.length > 0 || owingOnly) && (
@@ -651,7 +721,7 @@ export function AdminOrders({ orders, products, deliveryZones, settings, onRefre
                         {meta.label}
                       </span>
                       {isOffline && (
-                        <span className="text-xs font-bold px-2.5 py-0.5 rounded-md bg-[#F4E6E2] text-[#BD4935] border border-[#D0B7B2]">
+                        <span className="text-xs font-bold px-2.5 py-0.5 rounded-md bg-[#F4E6E2] text-[#4F4140] border border-[#D0B7B2]">
                           Offline{order.paymentMethod ? ` · ${PAYMENT_METHOD_LABELS[order.paymentMethod]}` : ''}
                         </span>
                       )}
@@ -674,6 +744,12 @@ export function AdminOrders({ orders, products, deliveryZones, settings, onRefre
                       {zoneOrSource}
                       {order.address ? ` · ${order.address}` : ''}
                     </p>
+                    {order.neededOn ? (
+                      <p className="text-sm font-semibold text-[#4F4140] mt-1">
+                        Needed {neededText(order)}
+                        {order.status !== 'delivered' && order.status !== 'cancelled' && ` · ${dueText(order.neededOn)}`}
+                      </p>
+                    ) : null}
                   </div>
 
                   <div className="text-left sm:text-right">
@@ -732,10 +808,11 @@ export function AdminOrders({ orders, products, deliveryZones, settings, onRefre
                   noteDraft={noteDrafts[order.id] ?? order.dispatchNote ?? ''}
                   onNoteChange={(value) => setNoteDrafts((d) => ({ ...d, [order.id]: value }))}
                   onStatusChange={(next) => handleStatusChange(order, next)}
+                  onNeededChange={(day, time) => handleNeededChange(order, day, time)}
                   onOpenReceipt={() => setReceiptModalOrder(order)}
                   onOpenDocument={() => setDocOrder(order)}
                   onRequestCancel={() => {
-                    // Default: put stock back, except after delivery (the bag is with the customer).
+                    // Default: put stock back, except after delivery (the cake is with the customer).
                     setRestockOnCancel(order.status !== 'delivered')
                     setConfirmCancelId(order.id)
                   }}
@@ -817,7 +894,7 @@ export function AdminOrders({ orders, products, deliveryZones, settings, onRefre
       {/* Receipt Inspection Modal */}
       {receiptModalOrder && (
         <div
-          className="fixed inset-0 z-50 bg-[#3B2F2E]/75 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#3B2F2E]/75 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="receipt-modal-title"

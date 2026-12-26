@@ -47,17 +47,18 @@ interface Props {
 const STATUS_LABELS: Record<OrderStatus, string> = {
   pending_verification: 'Pending verification',
   payment_confirmed: 'Payment confirmed',
-  processing: 'Processing',
-  dispatched: 'Dispatched',
-  delivered: 'Delivered',
+  processing: 'Baking',
+  dispatched: 'Out for delivery or ready',
+  delivered: 'Completed',
   cancelled: 'Cancelled',
 }
 
 const BESPOKE_LABELS: Record<BespokeStatus, string> = {
   new: 'New',
-  quoted: 'Quoted',
-  in_progress: 'In progress',
+  quoted: 'Price sent',
+  in_progress: 'Confirmed',
   completed: 'Completed',
+  declined: 'Declined',
 }
 
 const CHANNEL_OPTIONS: { value: ChannelFilter; label: string }[] = [
@@ -383,7 +384,7 @@ export function AdminOverview({ orders, products, bespoke, expenses, expensesErr
                       <button
                         type="button"
                         onClick={() => update({ preset: 'all' })}
-                        className="min-h-[44px] px-4 rounded-xl border border-[#BD4935] text-[#BD4935] hover:bg-[#FCEBE7] text-xs font-bold transition-colors"
+                        className="min-h-[44px] px-4 rounded-xl border border-[#BD4935] text-[#BD4935] hover:bg-[#FDF3F0] text-xs font-bold transition-colors"
                       >
                         Show all time
                       </button>
@@ -394,12 +395,12 @@ export function AdminOverview({ orders, products, bespoke, expenses, expensesErr
 
               <ChartCard
                 title="Profit"
-                subtitle={`Verified sales from all channels, minus what the pieces sold cost you and your expenses, for ${data.range.rangeLabel}. Monthly and yearly expenses are spread evenly over their days.`}
+                subtitle={`Verified sales from all channels, minus what the items sold cost you and your expenses, for ${data.range.rangeLabel}. Monthly and yearly expenses are spread evenly over their days.`}
                 aside={
                   <button
                     type="button"
                     onClick={() => onNavigate('expenses')}
-                    className="min-h-[44px] px-4 rounded-xl border border-[#BD4935] text-[#BD4935] hover:bg-[#FCEBE7] text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                    className="min-h-[44px] px-4 rounded-xl border border-[#BD4935] text-[#BD4935] hover:bg-[#FDF3F0] text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Record expense</span>
@@ -416,7 +417,7 @@ export function AdminOverview({ orders, products, bespoke, expenses, expensesErr
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-px rounded-xl border border-[#D0B7B2] bg-[#D0B7B2] overflow-hidden">
                       <StatTile label="Sales" metric={data.allSales} format={roundedNaira} compareLabel={data.range.compareLabel} />
                       <StatTile
-                        label="Cost of pieces sold"
+                        label="Cost of items sold"
                         metric={data.costOfGoods}
                         format={roundedNaira}
                         compareLabel={data.range.compareLabel}
@@ -446,7 +447,7 @@ export function AdminOverview({ orders, products, bespoke, expenses, expensesErr
                         <p className="flex items-start gap-2">
                           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
                           <span>
-                            {data.uncostedUnits} {data.uncostedUnits === 1 ? 'piece' : 'pieces'} sold in this period{' '}
+                            {data.uncostedUnits} {data.uncostedUnits === 1 ? 'item' : 'items'} sold in this period{' '}
                             {data.uncostedUnits === 1 ? 'has' : 'have'} no cost price, so profit is higher than it really is.
                             Add cost prices in Inventory.
                           </span>
@@ -587,7 +588,7 @@ function AttentionStrip({
           detail={
             attention.lowStock.length > 0
               ? `${lowStockPreview}${moreLowStock > 0 ? `, and ${moreLowStock} more` : ''}`
-              : 'Every visible piece has 3 or more in stock.'
+              : 'Every item on the menu has 3 or more in stock.'
           }
           action={
             attention.lowStock.length > 0 ? { label: 'Open inventory', onClick: () => onNavigate('inventory') } : undefined
@@ -641,7 +642,7 @@ function AttentionItem({
         <button
           type="button"
           onClick={action.onClick}
-          className="mt-auto self-start min-h-[44px] px-4 rounded-xl border border-[#BD4935] text-[#BD4935] hover:bg-[#FCEBE7] text-xs font-bold transition-colors"
+          className="mt-auto self-start min-h-[44px] px-4 rounded-xl border border-[#BD4935] text-[#BD4935] hover:bg-[#FDF3F0] text-xs font-bold transition-colors"
         >
           {action.label}
         </button>

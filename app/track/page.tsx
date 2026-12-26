@@ -5,37 +5,37 @@ import { useSearchParams } from 'next/navigation'
 import { Search, Package, CheckCircle2, Truck, Clock, XCircle, Loader2, MessageCircle } from 'lucide-react'
 import Footer from '@/components/sections/Footer'
 import { fetchStoreSettings, lookupOrderTracking } from '@/lib/storeService'
+import { isPickupLabel } from '@/lib/delivery'
+import { neededText } from '@/lib/schedule'
 import { formatOrderNumber } from '@/lib/orderNumber'
 import { DEFAULT_STORE_SETTINGS, formatNaira } from '@/lib/defaults'
 import type { OrderStatus, OrderTrackingInfo } from '@/types/store'
 
-const STEPS: { key: OrderStatus; label: string; desc: string }[] = [
-  {
-    key: 'pending_verification',
-    label: 'Transfer receipt received',
-    desc: 'Awaiting payment verification by Bextery Bites.',
-  },
-  {
-    key: 'payment_confirmed',
-    label: 'Payment confirmed',
-    desc: 'Your transfer has been verified.',
-  },
-  {
-    key: 'processing',
-    label: 'Preparing and packaging',
-    desc: 'Your bakes are freshly prepared and packed for delivery.',
-  },
-  {
-    key: 'dispatched',
-    label: 'Out for delivery',
-    desc: 'Handed over to dispatch rider or courier.',
-  },
-  {
-    key: 'delivered',
-    label: 'Delivered',
-    desc: 'Order completed.',
-  },
-]
+function stepsFor(pickup: boolean): { key: OrderStatus; label: string; desc: string }[] {
+  return [
+    {
+      key: 'pending_verification',
+      label: 'Order and receipt received',
+      desc: 'We are checking your transfer.',
+    },
+    {
+      key: 'payment_confirmed',
+      label: 'Payment confirmed',
+      desc: 'Your order is on our baking schedule.',
+    },
+    {
+      key: 'processing',
+      label: 'Baking',
+      desc: 'We are baking, finishing and boxing your order.',
+    },
+    pickup
+      ? { key: 'dispatched', label: 'Ready for pickup', desc: 'Come and collect it at your chosen time.' }
+      : { key: 'dispatched', label: 'Out for delivery', desc: 'Your order is with the rider.' },
+    pickup
+      ? { key: 'delivered', label: 'Picked up', desc: 'Enjoy your bakes.' }
+      : { key: 'delivered', label: 'Delivered', desc: 'Enjoy your bakes.' },
+  ]
+}
 
 function TrackContent() {
   const params = useSearchParams()
@@ -48,7 +48,7 @@ function TrackContent() {
   const [lookupError, setLookupError] = useState(false)
   const [whatsappNumber, setWhatsappNumber] = useState(DEFAULT_STORE_SETTINGS.whatsappNumber)
 
-  // Use the studio's saved WhatsApp number; the default only covers a failed or missing settings read.
+  // Use the bakery's saved WhatsApp number; the default only covers a failed or missing settings read.
   useEffect(() => {
     fetchStoreSettings()
       .then((cfg) => {
@@ -83,14 +83,13 @@ function TrackContent() {
     runLookup(codeInput)
   }
 
-  const currentIdx = result ? STEPS.findIndex((s) => s.key === result.status) : -1
+  const pickup = result ? isPickupLabel(result.deliveryZone) : false
+  const steps = stepsFor(pickup)
+  const currentIdx = result ? steps.findIndex((s) => s.key === result.status) : -1
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 space-y-8">
       <div className="text-center space-y-2">
-        <span className="text-xs font-bold uppercase tracking-widest text-[#9A684D]">
-          Order status
-        </span>
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#3B2F2E]">
           Track your order
         </h1>
@@ -155,7 +154,7 @@ function TrackContent() {
             )}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-2 min-h-[44px] px-5 rounded-xl border border-[#BD4935] text-[#BD4935] hover:bg-[#FCEBE7] text-sm font-bold inline-flex items-center gap-2 transition-colors"
+            className="mt-2 min-h-[44px] px-5 rounded-xl border border-[#BD4935] text-[#BD4935] hover:bg-[#FDF3F0] text-sm font-bold inline-flex items-center gap-2 transition-colors"
           >
             <MessageCircle className="w-4 h-4" />
             <span>Ask us on WhatsApp</span>
@@ -177,13 +176,19 @@ function TrackContent() {
             </div>
             <div className="sm:text-right">
               <span className="text-xs text-[#7A5340] block">
-                {result.itemCount} item(s) · {result.deliveryZone}
+                {result.itemCount} {result.itemCount === 1 ? 'item' : 'items'} · {result.deliveryZone}
               </span>
               <strong className="text-lg font-bold text-[#4F4140] tabular-nums">
                 {formatNaira(result.total)}
               </strong>
             </div>
           </div>
+
+          {result.neededOn && result.status !== 'cancelled' && result.status !== 'delivered' && (
+            <p className="text-sm text-[#4F4140]">
+              {pickup ? 'Pickup' : 'Delivery'}: <strong>{neededText(result)}</strong>
+            </p>
+          )}
 
           {result.status === 'cancelled' ? (
             <div className="p-4 rounded-2xl bg-red-50 border border-red-200 flex items-start gap-3 text-sm text-[#B42318]">
@@ -197,7 +202,7 @@ function TrackContent() {
             </div>
           ) : (
             <ol className="space-y-4">
-              {STEPS.map((step, idx) => {
+              {steps.map((step, idx) => {
                 const done = idx <= currentIdx
                 const current = idx === currentIdx
                 return (
@@ -210,7 +215,7 @@ function TrackContent() {
                       }`}
                     >
                       {done ? (
-                        step.key === 'dispatched' ? (
+                        step.key === 'dispatched' && !pickup ? (
                           <Truck className="w-4 h-4" />
                         ) : (
                           <CheckCircle2 className="w-4 h-4" />
@@ -223,7 +228,7 @@ function TrackContent() {
                       <p className={`text-sm font-bold ${done ? 'text-[#4F4140]' : 'text-[#7A5340]'}`}>
                         {step.label}
                         {current && (
-                          <span className="ml-2 text-xs bg-[#FCEBE7] text-[#BD4935] px-2 py-0.5 rounded-md">
+                          <span className="ml-2 text-xs bg-[#FDF3F0] text-[#BD4935] px-2 py-0.5 rounded-md">
                             Current stage
                           </span>
                         )}
@@ -238,7 +243,7 @@ function TrackContent() {
 
           {result.dispatchNote && result.status !== 'cancelled' && (
             <div className="p-4 rounded-xl bg-[#FAF3F1] border border-[#D0B7B2] text-xs text-[#4F4140]">
-              <span className="font-bold block mb-0.5">Delivery note and tracking info</span>
+              <span className="font-bold block mb-0.5">Note from the bakery</span>
               <span>{result.dispatchNote}</span>
             </div>
           )}

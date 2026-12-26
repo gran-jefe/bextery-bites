@@ -2,7 +2,7 @@
 
 import { ProductGallery, productPhotos } from '@/components/ProductGallery'
 import React, { useEffect, useMemo, useState } from 'react'
-import { X } from 'lucide-react'
+import { Cake, X } from 'lucide-react'
 import { formatNaira } from '@/lib/defaults'
 import { useDialogFocus } from '@/lib/useDialogFocus'
 import { uniqueOptions } from '@/lib/variants'
@@ -12,9 +12,9 @@ import type { Product, ProductVariant } from '@/types/store'
 
 interface Props {
   product: Product | null
-  /** Small line above the name, e.g. "Waist beads · Owambe Collection". */
+  /** Small line above the name, e.g. "Daily fresh bakes". */
   eyebrow?: string
-  /** What size means for this product, e.g. "Waist size (inches)". */
+  /** What size means for this product, e.g. "Cake size". */
   sizeLabel?: string
   onClose: () => void
   onAdd: (product: Product, variant: ProductVariant) => void
@@ -62,7 +62,7 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
 
   const match = (c: string, s: string) => variants.find((v) => v.color.trim() === c && v.size.trim() === s)
   const selected = match(color, size)
-  /** True when, for the chosen colour, sizes don't all cost the same. */
+  /** True when, for the chosen flavour, sizes don't all cost the same. */
   const pricesVaryBySize =
     sizes.length > 1 &&
     new Set(
@@ -80,7 +80,7 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
 
   function chooseColor(c: string) {
     setColor(c)
-    // Keep the size if it exists in the new colour; otherwise move to the first size that does.
+    // Keep the size if it exists in the new flavour; otherwise move to the first size that does.
     if (sizes.length > 0) {
       const keep = variants.find((v) => v.color.trim() === c && v.size.trim() === size && v.stock > 0)
       if (!keep) {
@@ -120,7 +120,11 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
       >
         <div className="sm:grid sm:grid-cols-2">
           <div className="relative aspect-[4/3] sm:aspect-auto sm:min-h-full bg-[#EAD5CE]">
-            {photo === product.imageUrl && productPhotos(product).length > 1 ? (
+            {!photo ? (
+              <div className={`absolute inset-0 grid place-items-center bg-gradient-to-br ${product.gradient || 'from-[#BD4935] to-[#9A684D]'}`}>
+                <Cake className="w-14 h-14 text-white" aria-hidden="true" />
+              </div>
+            ) : photo === product.imageUrl && productPhotos(product).length > 1 ? (
               // No option-specific photo: let the customer browse every angle.
               <div className="absolute inset-0">
                 <ProductGallery photos={productPhotos(product)} alt={product.name} lazy={false} />
@@ -148,7 +152,7 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
             <div className="flex items-start justify-between gap-3">
               <div>
                 {(eyebrow || product.collection) && (
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#9A684D]">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7A5340]">
                     {eyebrow || product.collection}
                   </p>
                 )}
@@ -173,7 +177,7 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
             {colors.length > 0 && (
               <fieldset className="mt-6">
                 <legend className="text-sm text-[#7A5340]">
-                  Flavor / Formulation: <span className="font-semibold text-[#4F4140]">{color}</span>
+                  Flavour: <span className="font-semibold text-[#4F4140]">{color}</span>
                 </legend>
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   {colors.map((c) => {
@@ -215,7 +219,7 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
                         type="button"
                         aria-pressed={s === size}
                         aria-label={`${s}${sizePrice !== null && pricesVaryBySize ? `, ${formatNaira(sizePrice)}` : ''}${
-                          available ? '' : ', not available in this flavor'
+                          available ? '' : ', not available in this flavour'
                         }`}
                         onClick={() => setSize(s)}
                         className={`${chip(s === size, available)} ${pricesVaryBySize ? 'flex-col !gap-0 py-1.5 leading-tight' : ''}`}
@@ -223,7 +227,7 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
                         <span>{s}</span>
                         {/* Bigger sizes can cost more: show each size's price right on it. */}
                         {pricesVaryBySize && sizePrice !== null && (
-                          <span className={`text-[11px] tabular-nums no-underline ${s === size ? 'text-white/80' : 'text-[#7A5340]'}`}>
+                          <span className={`text-xs tabular-nums no-underline ${s === size ? 'text-white/80' : 'text-[#7A5340]'}`}>
                             {formatNaira(sizePrice)}
                           </span>
                         )}
@@ -242,7 +246,7 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
               ) : stock <= 2 ? (
                 <span className="font-medium text-[#8A6A12]">Only {stock} left</span>
               ) : (
-                <span className="text-[#7A5340]">In stock, ready to ship</span>
+                <span className="text-[#7A5340]">Available to order</span>
               )}
             </p>
 
@@ -257,7 +261,7 @@ export function ProductOptionsDialog({ product, eyebrow, sizeLabel = 'Size', onC
               onClick={() => selected && onAdd(product, selected)}
               className="w-full min-h-[48px] px-6 rounded-xl bg-[#BD4935] hover:bg-[#3B2F2E] active:bg-[#2C2221] text-white text-sm font-semibold tracking-wide transition-colors duration-150 disabled:bg-[#EAD5CE] disabled:text-[#8C624D] disabled:cursor-not-allowed"
             >
-              {canAdd ? `Add to cart · ${formatNaira(price)}` : 'Unavailable'}
+              {canAdd ? `Add to basket · ${formatNaira(price)}` : 'Unavailable'}
             </button>
             </div>
           </div>

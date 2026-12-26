@@ -5,7 +5,9 @@ import { Save, Loader2, Plus, Trash2, AlertCircle, ChevronUp, ChevronDown, Truck
 import { saveStoreSettings } from '@/lib/storeService'
 import { NUBAN_PATTERN } from '@/lib/defaults'
 import { useCart } from '@/context/CartContext'
-import type { DeliveryZone, StoreSettings } from '@/types/store'
+import { WEEKDAYS, bakingRules, earliestDay, formatDay } from '@/lib/schedule'
+import { isPickupZone } from '@/lib/delivery'
+import type { BakingRules, DeliveryZone, StoreSettings } from '@/types/store'
 import { formatNaira } from '@/lib/defaults'
 
 interface Props {
@@ -78,6 +80,13 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({})
   const [confirmingBank, setConfirmingBank] = useState(false)
   const [zoneErrors, setZoneErrors] = useState<ZoneErrors>({})
+
+  const baking = bakingRules(form.baking)
+  const allClosed = baking.closedDays.length >= 6
+
+  function updateBaking(patch: Partial<BakingRules>) {
+    setForm((f) => ({ ...f, baking: { ...bakingRules(f.baking), ...patch } }))
+  }
 
   function updateZone(id: string, patch: Partial<DeliveryZone>) {
     setForm((f) => ({ ...f, deliveryZones: f.deliveryZones.map((z) => (z.id === id ? { ...z, ...patch } : z)) }))
@@ -162,6 +171,7 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
         accountName: form.accountName.trim(),
         accountNumber: form.accountNumber.trim(),
         whatsappNumber: form.whatsappNumber.trim(),
+        baking: bakingRules(form.baking),
         // Firestore rejects undefined, so optional fields are left off rather than blank.
         deliveryZones: form.deliveryZones.map((z) => {
           const clean: DeliveryZone = {
@@ -170,6 +180,7 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
             fee: Math.round(z.fee),
             eta: z.eta.trim(),
             active: z.active !== false,
+            pickup: isPickupZone(z),
           }
           if (z.freeOver && z.freeOver > 0) clean.freeOver = Math.round(z.freeOver)
           if (z.note?.trim()) clean.note = z.note.trim()
@@ -194,10 +205,10 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
     <form onSubmit={handleSave} className="space-y-6 max-w-3xl">
       <div>
         <h2 className="font-display text-2xl font-bold text-[#4F4140]">
-          Bank account and delivery settings
+          Bank, baking and delivery settings
         </h2>
         <p className="text-xs text-[#7A5340]">
-          Update the bank transfer account details and delivery zone fees displayed to customers at checkout.
+          What customers see at checkout: your account, the dates they can choose, and how they get their order.
         </p>
       </div>
 
@@ -297,6 +308,89 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
         </div>
       </section>
 
+      {/* Baking days and notice */}
+      <section className="bg-white rounded-2xl border border-[#D0B7B2] p-5 sm:p-6 space-y-4" aria-labelledby="baking-title">
+        <div>
+          <h3 id="baking-title" className="font-display text-lg font-bold text-[#4F4140]">
+            Baking days and notice
+          </h3>
+          <p className="text-xs text-[#7A5340] leading-relaxed">
+            Customers can only choose dates you can meet.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label htmlFor="set-lead" className="block text-xs font-bold mb-1">Notice for menu items</label>
+            <select
+              id="set-lead"
+              value={baking.leadDays}
+              onChange={(e) => updateBaking({ leadDays: Number(e.target.value) })}
+              className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0B7B2] bg-[#FAF3F1] text-sm"
+            >
+              {Array.from(new Set([0, 1, 2, 3, 4, 5, 7, baking.leadDays])).sort((a, b) => a - b).map((n) => (
+                <option key={n} value={n}>{n === 0 ? 'Same day' : n === 1 ? '1 day' : `${n} days`}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="set-custom-lead" className="block text-xs font-bold mb-1">Notice for custom cakes</label>
+            <select
+              id="set-custom-lead"
+              value={baking.customLeadDays}
+              onChange={(e) => updateBaking({ customLeadDays: Number(e.target.value) })}
+              className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0B7B2] bg-[#FAF3F1] text-sm"
+            >
+              {Array.from(new Set([1, 2, 3, 4, 5, 7, 10, 14, 21, baking.customLeadDays])).sort((a, b) => a - b).map((n) => (
+                <option key={n} value={n}>{n === 0 ? 'Same day' : n === 1 ? '1 day' : `${n} days`}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="set-cutoff" className="block text-xs font-bold mb-1">Daily order cut-off</label>
+            <select
+              id="set-cutoff"
+              value={baking.cutoffHour}
+              onChange={(e) => updateBaking({ cutoffHour: Number(e.target.value) })}
+              className="w-full min-h-[44px] px-3 rounded-xl border border-[#D0B7B2] bg-[#FAF3F1] text-sm"
+            >
+              {Array.from({ length: 24 }, (_, i) => i + 1).map((h) => (
+                <option key={h} value={h}>
+                  {h === 24 ? 'No cut-off' : h === 12 ? '12 noon' : h < 12 ? `${h}am` : `${h - 12}pm`}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <fieldset>
+          <legend className="text-xs font-bold mb-1">Closed days</legend>
+          <div className="flex flex-wrap gap-x-4">
+            {WEEKDAYS.map((name, d) => {
+              const closed = baking.closedDays.includes(d)
+              return (
+                <label key={name} className="inline-flex items-center gap-2 min-h-[44px] text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={closed}
+                    disabled={!closed && allClosed}
+                    onChange={(e) =>
+                      updateBaking({
+                        closedDays: e.target.checked ? [...baking.closedDays, d].sort() : baking.closedDays.filter((x) => x !== d),
+                      })
+                    }
+                    className="w-4 h-4 accent-[#BD4935]"
+                  />
+                  {name}
+                </label>
+              )
+            })}
+          </div>
+        </fieldset>
+        <p className="text-xs text-[#7A5340]">
+          Ordering now, the earliest date would be <strong className="text-[#4F4140]">{formatDay(earliestDay(baking, 'menu'))}</strong> for
+          the menu and <strong className="text-[#4F4140]">{formatDay(earliestDay(baking, 'custom'))}</strong> for a custom cake.
+        </p>
+      </section>
+
       {/* Delivery options */}
       <section className="bg-white rounded-2xl border border-[#D0B7B2] p-5 sm:p-6 space-y-4" aria-labelledby="delivery-title">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -311,7 +405,7 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
           <button
             type="button"
             onClick={addZone}
-            className="min-h-[44px] px-3 rounded-lg border border-[#BD4935] text-[#BD4935] hover:bg-[#FCEBE7] text-xs font-bold flex items-center gap-1 focus-visible:ring-2 focus-visible:ring-[#BD4935]"
+            className="min-h-[44px] px-3 rounded-lg border border-[#BD4935] text-[#BD4935] hover:bg-[#FDF3F0] text-xs font-bold flex items-center gap-1 focus-visible:ring-2 focus-visible:ring-[#BD4935]"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add delivery option</span>
@@ -323,7 +417,7 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
             <Truck className="w-6 h-6 text-[#7A5340]" aria-hidden="true" />
             <p className="text-sm font-bold text-[#4F4140]">No delivery options yet</p>
             <p className="text-xs text-[#7A5340] max-w-sm">
-              Customers can&apos;t choose how to get their order until you add at least one, such as pickup or a dispatch rider.
+              Customers can&apos;t check out until you add at least one, such as pickup or delivery by area.
             </p>
             <button
               type="button"
@@ -394,7 +488,7 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
                         type="text"
                         value={zone.label}
                         maxLength={80}
-                        placeholder="e.g. Lagos doorstep delivery"
+                        placeholder="e.g. Bodija and UI"
                         onChange={(e) => updateZone(zone.id, { label: e.target.value })}
                         aria-invalid={Boolean(err)}
                         aria-describedby={err ? `zone-err-${zone.id}` : undefined}
@@ -421,7 +515,7 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
                         type="text"
                         value={zone.eta}
                         maxLength={60}
-                        placeholder="e.g. 2–3 business days"
+                        placeholder="e.g. Within your chosen time"
                         onChange={(e) => updateZone(zone.id, { eta: e.target.value })}
                         className={`${base} border-[#D0B7B2]`}
                       />
@@ -442,6 +536,15 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
                         className={`${base} tabular-nums border-[#D0B7B2]`}
                       />
                     </div>
+                    <label className="sm:col-span-6 inline-flex items-center gap-2 min-h-[44px] text-xs font-bold text-[#4F4140] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isPickupZone(zone)}
+                        onChange={(e) => updateZone(zone.id, { pickup: e.target.checked })}
+                        className="w-4 h-4 accent-[#BD4935]"
+                      />
+                      Customer picks this up, so don&apos;t ask for an address
+                    </label>
                     <div className="sm:col-span-6">
                       <label htmlFor={`zone-note-${zone.id}`} className="block text-xs font-bold mb-1">
                         Note for customers <span className="font-normal text-[#7A5340]">(optional)</span>
@@ -451,7 +554,7 @@ export function AdminSettings({ initialSettings, locked = false, onRefresh }: Pr
                         type="text"
                         value={zone.note ?? ''}
                         maxLength={140}
-                        placeholder="e.g. Waybill via GIG, collect at their office"
+                        placeholder="e.g. We deliver to the hostel gate"
                         onChange={(e) => updateZone(zone.id, { note: e.target.value })}
                         className={`${base} border-[#D0B7B2]`}
                       />

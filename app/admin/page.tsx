@@ -31,6 +31,8 @@ import { DEFAULT_CATALOG, DEFAULT_STORE_SETTINGS, hasPaymentDetails } from '@/li
 import { AdminInventory } from '@/components/admin/AdminInventory'
 import { AdminOrders } from '@/components/admin/AdminOrders'
 import { AdminBespoke } from '@/components/admin/AdminBespoke'
+import { AdminSchedule } from '@/components/admin/AdminSchedule'
+import { daysBetween, isToBake, todayInNigeria } from '@/lib/schedule'
 import { AdminSettings } from '@/components/admin/AdminSettings'
 import { AdminOverview, type OverviewNavigate } from '@/components/admin/AdminOverview'
 import { AdminExpenses } from '@/components/admin/AdminExpenses'
@@ -177,7 +179,16 @@ function AdminPortal() {
       if (ords.some((o) => !o.orderNumber)) {
         backfillOrderNumbers(ords).then(setOrders, (err) => console.error('Order numbering', err))
       }
-      setBespoke(bsp)
+      // A confirmed custom order follows its order: done when handed over, closed if cancelled.
+      const orderById = new Map(ords.map((o) => [o.id, o.status]))
+      setBespoke(
+        bsp.map((r) => {
+          const linked = r.orderId ? orderById.get(r.orderId) : undefined
+          if (linked === 'delivered') return { ...r, status: 'completed' as const }
+          if (linked === 'cancelled') return { ...r, status: 'declined' as const }
+          return r
+        })
+      )
       setSettings(cfg)
     } catch (err) {
       console.error(err)
@@ -411,8 +422,11 @@ function AdminPortal() {
 
   const attention = computeAttention(orders, products, bespoke, Date.now())
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+  const today = todayInNigeria()
+  const dueNow = orders.filter((o) => isToBake(o) && o.neededOn && daysBetween(today, o.neededOn) <= 0).length
   const badges: Partial<Record<AdminSection, NavBadge>> = hasLoaded
     ? {
+        schedule: { count: dueNow, label: plural(dueNow, 'order due today', 'orders due today') },
         orders: { count: attention.pendingCount, label: plural(attention.pendingCount, 'receipt to verify', 'receipts to verify') },
         inventory: { count: attention.lowStock.length, label: plural(attention.lowStock.length, 'item low or sold out', 'items low or sold out') },
         bespoke: { count: attention.newBespokeCount, label: plural(attention.newBespokeCount, 'new request', 'new requests') },
@@ -424,7 +438,8 @@ function AdminPortal() {
     : {}
 
   return (
-    <div className="min-h-screen bg-[#FAF3F1]">
+    <div className="min-h-screen bg-[#FAF3F1] print:bg-white">
+      <div className="print:hidden">
       <AdminNavigation
         active={section}
         badges={badges}
@@ -433,8 +448,9 @@ function AdminPortal() {
         onNavigate={onSidebarNavigate}
         onSignOut={isFirebaseConfigured ? handleLogout : undefined}
       />
+      </div>
 
-      <div className="lg:pl-64">
+      <div className="lg:pl-64 print:pl-0">
         {!isFirebaseConfigured && (
           <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 lg:px-8 py-2.5 text-xs text-amber-950">
             <div className="max-w-6xl mx-auto flex items-center gap-2">
@@ -518,6 +534,8 @@ function AdminPortal() {
               refreshing={loadingData}
               onNavigate={navigateFromOverview}
             />
+          ) : section === 'schedule' ? (
+            <AdminSchedule orders={orders} onRefresh={loadAll} />
           ) : section === 'inventory' ? (
             <AdminInventory products={products} catalog={catalog} costs={costs} costsError={costsError} onRefresh={loadAll} />
           ) : section === 'catalog' ? (
@@ -544,7 +562,7 @@ function AdminPortal() {
           ) : section === 'reports' ? (
             <AdminReports orders={orders} products={products} expenses={expenses} bespoke={bespoke} catalog={catalog} costs={costs} />
           ) : section === 'bespoke' ? (
-            <AdminBespoke requests={bespoke} onRefresh={loadAll} />
+            <AdminBespoke requests={bespoke} products={products} onRefresh={loadAll} />
           ) : (
             <AdminSettings
               key={JSON.stringify(settings)}

@@ -36,6 +36,9 @@ import {
   formatPhoneNumber,
 } from '@/lib/whatsapp';
 import AdminGuard from '@/components/admin/AdminGuard';
+import { auth } from '@/lib/firebase';
+import { useCart } from '@/context/CartContext';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 
 export default function WhatsAppBroadcastPage() {
   const fileInputId = useId();
@@ -47,6 +50,8 @@ export default function WhatsAppBroadcastPage() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [rawText, setRawText] = useState('');
   const [showPasteModal, setShowPasteModal] = useState(false);
+  const { showToast } = useCart();
+  const pasteRef = useDialogFocus<HTMLDivElement>(showPasteModal);
   const [filterValidStatus, setFilterValidStatus] = useState<'all' | 'valid' | 'invalid' | 'selected' | 'deselected'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -64,7 +69,7 @@ export default function WhatsAppBroadcastPage() {
   const [templateName, setTemplateName] = useState('bextery_customer_greeting');
   const [languageCode, setLanguageCode] = useState('en_US');
   const [messageTemplate, setMessageTemplate] = useState(
-    'Hello {name}! 🍰 Special treats from Bextery Bites are freshly baked and ready for you today. Sumptuous feel in every nutritious bite! Reply here to place your order or ask for our daily menu.'
+    'Hello {name}! Special treats from Bextery Bites are freshly baked and ready for you today. Sumptuous feel in every nutritious bite! Reply here to place your order or ask for our daily menu.'
   );
 
   // Preview selection
@@ -228,7 +233,7 @@ Bextery,07067436817`;
         setRunnerIndex(anyRemaining);
       } else {
         setRunnerActive(false);
-        addLog('🎉 1-Click Bulk Queue Completed! All selected contacts have been reached.', 'success');
+        addLog('Queue finished. All selected contacts have been reached.', 'success');
       }
     }
   }, [contacts, runnerIndex, getCompiledMessage]);
@@ -238,9 +243,9 @@ Bextery,07067436817`;
     const firstPendingIdx = contacts.findIndex((c) => c.selected !== false && c.isValid && c.status !== 'sent');
     if (firstPendingIdx === -1) {
       if (selectedCount === 0) {
-        alert('All contacts are deselected! Select at least one contact to start the queue.');
+        showToast('Select at least one contact to start the queue.', 'error');
       } else {
-        alert('All selected contacts are already marked as sent! Click "Reset Queue" to start over.');
+        showToast('Everyone selected is already marked as sent. Use Reset Queue to start over.', 'error');
       }
       return;
     }
@@ -304,9 +309,9 @@ Bextery,07067436817`;
     const validContacts = contacts.filter((c) => c.selected !== false && c.isValid && c.status !== 'sent');
     if (validContacts.length === 0) {
       if (selectedCount === 0) {
-        alert('All contacts are deselected! Select at least one contact to start the broadcast.');
+        showToast('Select at least one contact to start the broadcast.', 'error');
       } else {
-        alert('No valid selected pending contacts to send to.');
+        showToast('No selected contacts are left to send to.', 'error');
       }
       return;
     }
@@ -314,6 +319,7 @@ Bextery,07067436817`;
     setIsSending(true);
     addLog(`Starting broadcast to ${validContacts.length} selected contacts...`, 'info');
 
+    let accessDenied = false;
     for (let i = 0; i < contacts.length; i++) {
       const contact = contacts[i];
       if (contact.selected === false || !contact.isValid || contact.status === 'sent') continue;
@@ -324,9 +330,14 @@ Bextery,07067436817`;
       );
 
       try {
+        // Asked for per message: Firebase renews the token when it expires during a long broadcast.
+        const idToken = await auth?.currentUser?.getIdToken();
         const response = await fetch('/api/whatsapp/send', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+          },
           body: JSON.stringify({
             to: contact.phone,
             recipientName: contact.name,
@@ -349,6 +360,8 @@ Bextery,07067436817`;
             prev.map((c, idx) => (idx === i ? { ...c, status: 'failed', errorMessage: errMsg } : c))
           );
           addLog(`✕ Failed to send to ${contact.name}: ${errMsg}`, 'error');
+          // Every remaining message would be refused too, so stop here.
+          accessDenied = response.status === 401 || response.status === 403;
         }
       } catch (err: unknown) {
         const errMsg = err instanceof Error ? err.message : 'Network error';
@@ -358,13 +371,18 @@ Bextery,07067436817`;
         addLog(`✕ Error sending to ${contact.name}: ${errMsg}`, 'error');
       }
 
+      if (accessDenied) break;
+
       // Small throttling delay (800ms) to respect rate limits
       await new Promise((resolve) => setTimeout(resolve, 800));
     }
 
     setIsSending(false);
     setCurrentSendIndex(null);
-    addLog('Broadcast finished!', 'info');
+    addLog(
+      accessDenied ? 'Broadcast stopped. Remaining contacts were not messaged.' : 'Broadcast finished!',
+      accessDenied ? 'error' : 'info'
+    );
   };
 
   const currentPreviewContact = contacts[previewContactIndex] || {
@@ -397,17 +415,17 @@ Bextery,07067436817`;
                   Bextery Bites
                 </span>
               </h1>
-              <p className="text-xs text-[#9A684D]">
+              <p className="text-xs text-[#7A5340]">
                 Personalized bulk messaging with dynamic names
               </p>
             </div>
           </div>
 
           {/* Navigation Tabs */}
-          <nav className="flex items-center gap-1 sm:gap-2 bg-[#FAF3F1] p-1 rounded-xl border border-[#D0B7B2]/50 text-xs sm:text-sm font-medium">
+          <nav aria-label="Broadcast sections" className="flex flex-wrap items-center gap-1 sm:gap-2 bg-[#FAF3F1] p-1 rounded-xl border border-[#D0B7B2]/50 text-xs sm:text-sm font-medium">
             <button
               onClick={() => setActiveTab('wa_me_queue')}
-              className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 ${
+              className={`min-h-[44px] px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 ${
                 activeTab === 'wa_me_queue'
                   ? 'bg-[#BD4935] text-white shadow-xs font-semibold'
                   : 'text-[#4F4140] hover:bg-white/60'
@@ -415,13 +433,13 @@ Bextery,07067436817`;
             >
               <MessageSquare className="w-3.5 h-3.5" />
               <span>1-Click Direct Queue</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 font-bold border border-emerald-300">
+              <span className="text-xs px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 font-bold border border-emerald-300">
                 No API Needed
               </span>
             </button>
             <button
               onClick={() => setActiveTab('broadcast')}
-              className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 ${
+              className={`min-h-[44px] px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 ${
                 activeTab === 'broadcast'
                   ? 'bg-[#BD4935] text-white shadow-xs font-semibold'
                   : 'text-[#4F4140] hover:bg-white/60'
@@ -432,7 +450,7 @@ Bextery,07067436817`;
             </button>
             <button
               onClick={() => setActiveTab('guide')}
-              className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 ${
+              className={`min-h-[44px] px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 ${
                 activeTab === 'guide'
                   ? 'bg-[#BD4935] text-white shadow-xs'
                   : 'text-[#4F4140] hover:bg-white/60'
@@ -443,7 +461,7 @@ Bextery,07067436817`;
             </button>
             <button
               onClick={() => setActiveTab('settings')}
-              className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 ${
+              className={`min-h-[44px] px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 ${
                 activeTab === 'settings'
                   ? 'bg-[#BD4935] text-white shadow-xs'
                   : 'text-[#4F4140] hover:bg-white/60'
@@ -478,7 +496,7 @@ Bextery,07067436817`;
                     {contacts.length === 0 && (
                       <button
                         onClick={loadSampleContacts}
-                        className="text-xs text-[#BD4935] hover:underline font-semibold"
+                        className="min-h-[44px] text-xs text-[#BD4935] hover:underline font-semibold"
                       >
                         Load Demo Data
                       </button>
@@ -486,7 +504,7 @@ Bextery,07067436817`;
                     {contacts.length > 0 && (
                       <button
                         onClick={clearContacts}
-                        className="text-xs text-red-600 hover:text-red-700 flex items-center gap-1 font-medium"
+                        className="min-h-[44px] text-xs text-red-600 hover:text-red-700 flex items-center gap-1 font-medium"
                       >
                         <Trash2 className="w-3 h-3" /> Clear
                       </button>
@@ -496,11 +514,11 @@ Bextery,07067436817`;
 
                 {contacts.length === 0 ? (
                   <div className="border-2 border-dashed border-[#D0B7B2] rounded-xl p-6 text-center hover:border-[#BD4935] transition bg-[#FAF3F1]/40">
-                    <Upload className="w-8 h-8 mx-auto text-[#9A684D] mb-2" />
+                    <Upload className="w-8 h-8 mx-auto text-[#7A5340] mb-2" />
                     <p className="text-sm font-semibold text-[#4F4140] mb-1">
                       Upload your Contacts CSV file
                     </p>
-                    <p className="text-xs text-[#9A684D] mb-4">
+                    <p className="text-xs text-[#7A5340] mb-4">
                       Exported from Google Contacts, iPhone, or WhatsApp Web (Columns: Name, Phone)
                     </p>
 
@@ -520,9 +538,9 @@ Bextery,07067436817`;
                       />
                       <button
                         onClick={() => setShowPasteModal(true)}
-                        className="px-4 py-2 border border-[#D0B7B2] bg-white text-[#4F4140] rounded-xl text-xs font-semibold hover:bg-gray-50 transition flex items-center gap-2"
+                        className="min-h-[44px] px-4 py-2 border border-[#D0B7B2] bg-white text-[#4F4140] rounded-xl text-xs font-semibold hover:bg-gray-50 transition flex items-center gap-2"
                       >
-                        <FileText className="w-3.5 h-3.5 text-[#9A684D]" /> Paste Text / Numbers
+                        <FileText className="w-3.5 h-3.5 text-[#7A5340]" /> Paste Text / Numbers
                       </button>
                     </div>
                   </div>
@@ -556,14 +574,14 @@ Bextery,07067436817`;
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => selectAllContacts(true)}
-                          className="text-xs text-[#BD4935] hover:underline font-semibold"
+                          className="min-h-[44px] text-xs text-[#BD4935] hover:underline font-semibold"
                         >
                           Select All
                         </button>
                         <span>&bull;</span>
                         <button
                           onClick={() => selectAllContacts(false)}
-                          className="text-xs text-gray-500 hover:underline"
+                          className="min-h-[44px] text-xs text-gray-500 hover:underline"
                         >
                           Deselect All
                         </button>
@@ -589,7 +607,7 @@ Bextery,07067436817`;
                       {searchQuery && (
                         <button
                           onClick={() => setSearchQuery('')}
-                          className="text-xs text-gray-500 hover:text-gray-700 px-1"
+                          className="min-h-[44px] text-xs text-gray-500 hover:text-gray-700 px-1"
                         >
                           Clear
                         </button>
@@ -646,14 +664,14 @@ Bextery,07067436817`;
                                         title={contact.selected !== false ? 'Deselect contact' : 'Select contact'}
                                         className="w-3.5 h-3.5 rounded text-[#BD4935] focus:ring-[#BD4935]/30 cursor-pointer accent-[#BD4935]"
                                       />
-                                      <span className="w-6 text-gray-400 font-mono text-[10px]">
+                                      <span className="w-6 text-gray-400 font-mono text-xs">
                                         {originalIdx + 1}.
                                       </span>
                                       <div className="truncate">
                                         <p className={`font-semibold truncate ${contact.selected === false ? 'line-through text-gray-400' : 'text-[#4F4140]'}`}>
                                           {contact.name}
                                         </p>
-                                        <p className="text-[11px] text-gray-500 font-mono">
+                                        <p className="text-xs text-gray-500 font-mono">
                                           {contact.phone || contact.rawPhone}
                                         </p>
                                       </div>
@@ -661,24 +679,24 @@ Bextery,07067436817`;
 
                                     <div className="flex items-center gap-2 shrink-0">
                                       {!contact.isValid && (
-                                        <span className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-[10px] font-medium flex items-center gap-1">
+                                        <span className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xs font-medium flex items-center gap-1">
                                           <AlertCircle className="w-2.5 h-2.5" /> Invalid
                                         </span>
                                       )}
                                       {contact.status === 'sending' && (
-                                        <span className="px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full text-[10px] font-medium animate-pulse">
+                                        <span className="px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full text-xs font-medium animate-pulse">
                                           Sending...
                                         </span>
                                       )}
                                       {contact.status === 'sent' && (
-                                        <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-[10px] font-medium flex items-center gap-1">
+                                        <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-xs font-medium flex items-center gap-1">
                                           <CheckCircle2 className="w-2.5 h-2.5" /> Sent
                                         </span>
                                       )}
                                       {contact.status === 'failed' && (
                                         <span
                                           title={contact.errorMessage}
-                                          className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-[10px] font-medium flex items-center gap-1"
+                                          className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xs font-medium flex items-center gap-1"
                                         >
                                           <AlertCircle className="w-2.5 h-2.5" /> Error
                                         </span>
@@ -700,16 +718,18 @@ Bextery,07067436817`;
                                 <button
                                   onClick={() => setMetaPage((p) => Math.max(1, p - 1))}
                                   disabled={metaPage <= 1}
-                                  className="p-1 rounded-md border border-[#D0B7B2]/60 hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed"
-                                  title="Previous Page"
+                                  className="min-w-[44px] min-h-[44px] grid place-items-center rounded-md border border-[#D0B7B2]/60 hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed"
+                                  title="Previous page"
+                                  aria-label="Previous page"
                                 >
                                   <ChevronLeft className="w-3.5 h-3.5" />
                                 </button>
                                 <button
                                   onClick={() => setMetaPage((p) => Math.min(totalMetaPages, p + 1))}
                                   disabled={metaPage >= totalMetaPages}
-                                  className="p-1 rounded-md border border-[#D0B7B2]/60 hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed"
-                                  title="Next Page"
+                                  className="min-w-[44px] min-h-[44px] grid place-items-center rounded-md border border-[#D0B7B2]/60 hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed"
+                                  title="Next page"
+                                  aria-label="Next page"
                                 >
                                   <ChevronRight className="w-3.5 h-3.5" />
                                 </button>
@@ -720,7 +740,7 @@ Bextery,07067436817`;
                       );
                     })()}
 
-                    <div className="flex justify-between items-center text-[11px] text-[#9A684D] px-1">
+                    <div className="flex justify-between items-center text-xs text-[#7A5340] px-1">
                       <span>Tip: Click any contact to preview their personalized message.</span>
                       <label htmlFor={fileInputId} className="cursor-pointer text-[#BD4935] hover:underline font-semibold">
                         + Replace file
@@ -754,7 +774,7 @@ Bextery,07067436817`;
                         placeholder="e.g. bextery_customer_greeting"
                         className="w-full text-xs px-3 py-2 border border-[#D0B7B2]/60 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-[#BD4935]/30 bg-white"
                       />
-                      <span className="text-[10px] text-gray-500">Must match your Meta Manager</span>
+                      <span className="text-xs text-gray-500">Must match your Meta Manager</span>
                     </div>
 
                     <div>
@@ -794,7 +814,7 @@ Bextery,07067436817`;
               {/* WhatsApp Phone Mockup */}
               <div className="bg-white rounded-2xl p-5 border border-[#D0B7B2]/40 shadow-xs">
                 <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#9A684D]">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#7A5340]">
                     Live Recipient Preview
                   </h3>
                   <span className="text-xs text-[#BD4935] font-semibold">
@@ -811,7 +831,7 @@ Bextery,07067436817`;
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold truncate leading-tight">Bextery Bites</p>
-                      <p className="text-[10px] text-emerald-200 truncate">Official WhatsApp Business</p>
+                      <p className="text-xs text-emerald-200 truncate">Official WhatsApp Business</p>
                     </div>
                   </div>
 
@@ -821,7 +841,7 @@ Bextery,07067436817`;
                       <p className="whitespace-pre-wrap leading-relaxed">
                         {getCompiledMessage(currentPreviewContact.name)}
                       </p>
-                      <div className="text-[9px] text-gray-500 text-right mt-1.5 flex items-center justify-end gap-1">
+                      <div className="text-xs text-gray-500 text-right mt-1.5 flex items-center justify-end gap-1">
                         <span>12:00 PM</span>
                         <span className="text-emerald-600 font-bold">✓✓</span>
                       </div>
@@ -837,7 +857,7 @@ Bextery,07067436817`;
                   Launch Meta API Broadcast
                 </h3>
 
-                <p className="text-xs text-[#9A684D] leading-relaxed">
+                <p className="text-xs text-[#7A5340] leading-relaxed">
                   Sends automated template messages through your verified Meta WhatsApp Business Account with dynamic recipient names.
                 </p>
 
@@ -846,7 +866,7 @@ Bextery,07067436817`;
                   <button
                     disabled={isSending || selectedValidUnsentCount === 0}
                     onClick={startMetaBroadcast}
-                    className="w-full py-3 px-4 bg-[#BD4935] hover:bg-[#a63e2c] disabled:opacity-50 text-white rounded-xl font-bold text-sm transition shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                    className="min-h-[44px] w-full py-3 px-4 bg-[#BD4935] hover:bg-[#a63e2c] disabled:opacity-50 text-white rounded-xl font-bold text-sm transition shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
                   >
                     {isSending ? (
                       <>
@@ -861,11 +881,11 @@ Bextery,07067436817`;
                     )}
                   </button>
 
-                  <div className="flex items-center justify-between text-[11px] text-gray-500 pt-1">
+                  <div className="flex items-center justify-between text-xs text-gray-500 pt-1">
                     <span>Throttled at ~1 message/sec</span>
                     <button
                       onClick={() => setActiveTab('wa_me_queue')}
-                      className="text-[#BD4935] hover:underline font-semibold"
+                      className="min-h-[44px] text-[#BD4935] hover:underline font-semibold"
                     >
                       Or use 1-Click Queue &rarr;
                     </button>
@@ -874,10 +894,10 @@ Bextery,07067436817`;
 
                 {/* Real-time Activity Logs */}
                 <div className="pt-2 border-t border-gray-100">
-                  <h4 className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-2">
+                  <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
                     Activity Log
                   </h4>
-                  <div className="h-32 overflow-y-auto bg-gray-50 rounded-xl p-2.5 font-mono text-[11px] space-y-1 border border-gray-200">
+                  <div className="h-32 overflow-y-auto bg-gray-50 rounded-xl p-2.5 font-mono text-xs space-y-1 border border-gray-200">
                     {sendLogs.length === 0 ? (
                       <p className="text-gray-400 italic">No activity yet. Import contacts to begin.</p>
                     ) : (
@@ -913,7 +933,7 @@ Bextery,07067436817`;
                     <MessageSquare className="w-5 h-5 text-[#BD4935]" />
                     1-Click Direct WhatsApp Queue
                   </h2>
-                  <p className="text-xs text-[#9A684D] mt-1">
+                  <p className="text-xs text-[#7A5340] mt-1">
                     Send personalized messages directly from your WhatsApp without waiting for Meta API approvals or incurring per-message fees.
                   </p>
                 </div>
@@ -926,7 +946,7 @@ Bextery,07067436817`;
                   <div className="flex flex-wrap items-center gap-1 bg-[#FAF3F1] p-0.5 rounded-lg border border-[#D0B7B2]/40 text-xs font-medium">
                     <button
                       onClick={() => setFilterValidStatus('all')}
-                      className={`px-2.5 py-1 rounded-md transition ${
+                      className={`min-h-[44px] px-2.5 py-1 rounded-md transition ${
                         filterValidStatus === 'all'
                           ? 'bg-[#BD4935] text-white shadow-2xs font-semibold'
                           : 'text-gray-600 hover:bg-white/60'
@@ -936,7 +956,7 @@ Bextery,07067436817`;
                     </button>
                     <button
                       onClick={() => setFilterValidStatus('valid')}
-                      className={`px-2.5 py-1 rounded-md transition flex items-center gap-1 ${
+                      className={`min-h-[44px] px-2.5 py-1 rounded-md transition flex items-center gap-1 ${
                         filterValidStatus === 'valid'
                           ? 'bg-emerald-700 text-white shadow-2xs font-semibold'
                           : 'text-emerald-700 hover:bg-white/60'
@@ -947,7 +967,7 @@ Bextery,07067436817`;
                     </button>
                     <button
                       onClick={() => setFilterValidStatus('selected')}
-                      className={`px-2.5 py-1 rounded-md transition flex items-center gap-1 ${
+                      className={`min-h-[44px] px-2.5 py-1 rounded-md transition flex items-center gap-1 ${
                         filterValidStatus === 'selected'
                           ? 'bg-[#BD4935] text-white shadow-2xs font-semibold'
                           : 'text-[#BD4935] hover:bg-white/60'
@@ -958,7 +978,7 @@ Bextery,07067436817`;
                     {contacts.length - selectedCount > 0 && (
                       <button
                         onClick={() => setFilterValidStatus('deselected')}
-                        className={`px-2.5 py-1 rounded-md transition flex items-center gap-1 ${
+                        className={`min-h-[44px] px-2.5 py-1 rounded-md transition flex items-center gap-1 ${
                           filterValidStatus === 'deselected'
                             ? 'bg-gray-700 text-white shadow-2xs font-semibold'
                             : 'text-gray-600 hover:bg-white/60'
@@ -970,7 +990,7 @@ Bextery,07067436817`;
                     {contacts.length - validCount > 0 && (
                       <button
                         onClick={() => setFilterValidStatus('invalid')}
-                        className={`px-2.5 py-1 rounded-md transition flex items-center gap-1 ${
+                        className={`min-h-[44px] px-2.5 py-1 rounded-md transition flex items-center gap-1 ${
                           filterValidStatus === 'invalid'
                             ? 'bg-red-700 text-white shadow-2xs font-semibold'
                             : 'text-red-600 hover:bg-white/60'
@@ -1000,15 +1020,15 @@ Bextery,07067436817`;
                   />
                   <button
                     onClick={() => setShowPasteModal(true)}
-                    className="px-3 py-1.5 border border-[#D0B7B2] bg-white text-[#4F4140] hover:bg-gray-50 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
+                    className="min-h-[44px] px-3 py-1.5 border border-[#D0B7B2] bg-white text-[#4F4140] hover:bg-gray-50 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
                   >
-                    <FileText className="w-3.5 h-3.5 text-[#9A684D]" />
+                    <FileText className="w-3.5 h-3.5 text-[#7A5340]" />
                     <span>Paste Text</span>
                   </button>
                   {contacts.length > 0 && (
                     <button
                       onClick={clearContacts}
-                      className="px-2.5 py-1.5 text-xs text-red-600 hover:text-red-700 flex items-center gap-1 font-semibold"
+                      className="min-h-[44px] px-2.5 py-1.5 text-xs text-red-600 hover:text-red-700 flex items-center gap-1 font-semibold"
                     >
                       <Trash2 className="w-3 h-3" /> Clear
                     </button>
@@ -1026,7 +1046,7 @@ Bextery,07067436817`;
                     <h3 className="text-base font-bold text-[#4F4140]">
                       No Contacts Loaded in Queue
                     </h3>
-                    <p className="text-xs text-[#9A684D] max-w-md mx-auto mt-1">
+                    <p className="text-xs text-[#7A5340] max-w-md mx-auto mt-1">
                       Upload your contacts exported from Google Contacts, iPhone / Android vCard (.vcf), or a CSV file. Zero Meta API configuration needed!
                     </p>
                   </div>
@@ -1039,19 +1059,19 @@ Bextery,07067436817`;
                     </label>
                     <button
                       onClick={() => setShowPasteModal(true)}
-                      className="px-4 py-2.5 border border-[#D0B7B2] bg-white text-[#4F4140] hover:bg-gray-50 rounded-xl text-xs font-semibold transition flex items-center gap-2"
+                      className="min-h-[44px] px-4 py-2.5 border border-[#D0B7B2] bg-white text-[#4F4140] hover:bg-gray-50 rounded-xl text-xs font-semibold transition flex items-center gap-2"
                     >
-                      <FileText className="w-4 h-4 text-[#9A684D]" /> Paste Names & Numbers
+                      <FileText className="w-4 h-4 text-[#7A5340]" /> Paste Names & Numbers
                     </button>
                     <button
                       onClick={loadSampleContacts}
-                      className="px-4 py-2.5 text-xs text-[#BD4935] hover:underline font-semibold"
+                      className="min-h-[44px] px-4 py-2.5 text-xs text-[#BD4935] hover:underline font-semibold"
                     >
                       Load Demo Data
                     </button>
                   </div>
                   <div className="pt-2">
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-semibold">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                       100% Free &bull; Works directly with your WhatsApp app or WhatsApp Web
                     </span>
@@ -1087,12 +1107,12 @@ Bextery,07067436817`;
                           <h3 className="font-bold text-sm text-[#4F4140] flex items-center gap-2">
                             Bulk Auto-Runner Controller
                             {runnerActive && (
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold animate-pulse">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold animate-pulse">
                                 RUNNING
                               </span>
                             )}
                           </h3>
-                          <p className="text-[11px] text-[#9A684D]">
+                          <p className="text-xs text-[#7A5340]">
                             Blast through your contacts sequentially with pre-filled personalized messages
                           </p>
                         </div>
@@ -1109,10 +1129,10 @@ Bextery,07067436817`;
                           }}
                           className="px-2.5 py-1.5 bg-white border border-[#D0B7B2]/70 rounded-xl text-xs font-semibold text-[#4F4140] focus:ring-2 focus:ring-[#BD4935]/30 focus:outline-hidden"
                         >
-                          <option value={0}>⌨️ Manual (Spacebar / Enter)</option>
-                          <option value={3}>⚡ Auto (3 seconds delay)</option>
-                          <option value={5}>⏱️ Auto (5 seconds delay)</option>
-                          <option value={8}>🐢 Auto (8 seconds delay)</option>
+                          <option value={0}>Manual (Spacebar / Enter)</option>
+                          <option value={3}>Auto (3 seconds delay)</option>
+                          <option value={5}>Auto (5 seconds delay)</option>
+                          <option value={8}>Auto (8 seconds delay)</option>
                         </select>
                       </div>
                     </div>
@@ -1148,14 +1168,14 @@ Bextery,07067436817`;
                           <button
                             onClick={startRunner}
                             disabled={selectedValidUnsentCount === 0}
-                            className="px-5 py-2.5 bg-[#BD4935] hover:bg-[#a63e2c] disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                            className="min-h-[44px] px-5 py-2.5 bg-[#BD4935] hover:bg-[#a63e2c] disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
                           >
                             <Play className="w-4 h-4 fill-white" />
                             Start Bulk Auto-Runner ({selectedValidUnsentCount} selected ready)
                           </button>
                           <button
                             onClick={resetQueueStatuses}
-                            className="px-3.5 py-2 bg-white border border-[#D0B7B2]/70 hover:bg-gray-50 text-gray-700 font-semibold text-xs rounded-xl transition flex items-center gap-1.5"
+                            className="min-h-[44px] px-3.5 py-2 bg-white border border-[#D0B7B2]/70 hover:bg-gray-50 text-gray-700 font-semibold text-xs rounded-xl transition flex items-center gap-1.5"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                             Reset All to Pending
@@ -1165,26 +1185,26 @@ Bextery,07067436817`;
                         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
                           <button
                             onClick={sendAndAdvanceRunner}
-                            className="px-5 py-2.5 bg-[#25D366] hover:bg-[#1EBE5D] text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer animate-bounce"
+                            className="min-h-[44px] px-5 py-2.5 bg-[#146C43] hover:bg-[#0F5132] text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer"
                           >
                             <PhoneCall className="w-4 h-4" />
                             Open WhatsApp & Next (Spacebar / Enter)
                             {autoAdvanceSpeed > 0 && (
-                              <span className="ml-1 px-1.5 py-0.5 rounded-full bg-white/20 text-[10px]">
+                              <span className="ml-1 px-1.5 py-0.5 rounded-full bg-white/20 text-xs">
                                 {autoAdvanceSpeed}s auto
                               </span>
                             )}
                           </button>
                           <button
                             onClick={skipRunnerContact}
-                            className="px-3.5 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 font-semibold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                            className="min-h-[44px] px-3.5 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 font-semibold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
                           >
                             <SkipForward className="w-3.5 h-3.5" />
                             Skip
                           </button>
                           <button
                             onClick={() => setRunnerActive(false)}
-                            className="px-3.5 py-2 bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 font-semibold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                            className="min-h-[44px] px-3.5 py-2 bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 font-semibold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
                           >
                             <Pause className="w-3.5 h-3.5" />
                             Pause Runner
@@ -1193,7 +1213,7 @@ Bextery,07067436817`;
                       )}
 
                       {/* Helper Keyboard Tag */}
-                      <div className="text-[11px] text-[#9A684D] flex items-center gap-1">
+                      <div className="text-xs text-[#7A5340] flex items-center gap-1">
                         <span>⌨️ Spacebar or Enter sends & moves to next</span>
                       </div>
                     </div>
@@ -1226,26 +1246,26 @@ Bextery,07067436817`;
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         onClick={() => selectAllContacts(true)}
-                        className="px-2.5 py-1 bg-[#FAF3F1] hover:bg-white border border-[#D0B7B2]/60 rounded-lg text-xs font-semibold text-[#4F4140] transition"
+                        className="min-h-[44px] px-2.5 py-1 bg-[#FAF3F1] hover:bg-white border border-[#D0B7B2]/60 rounded-lg text-xs font-semibold text-[#4F4140] transition"
                       >
                         Select All
                       </button>
                       <button
                         onClick={() => selectAllContacts(false)}
-                        className="px-2.5 py-1 bg-[#FAF3F1] hover:bg-white border border-[#D0B7B2]/60 rounded-lg text-xs font-semibold text-[#4F4140] transition"
+                        className="min-h-[44px] px-2.5 py-1 bg-[#FAF3F1] hover:bg-white border border-[#D0B7B2]/60 rounded-lg text-xs font-semibold text-[#4F4140] transition"
                       >
                         Deselect All
                       </button>
                       <button
                         onClick={selectOnlyValidContacts}
-                        className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg text-xs font-semibold text-emerald-800 transition"
+                        className="min-h-[44px] px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg text-xs font-semibold text-emerald-800 transition"
                       >
                         Select Valid Only
                       </button>
                       {contacts.length - selectedCount > 0 && (
                         <button
                           onClick={deleteDeselectedContacts}
-                          className="px-2.5 py-1 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg text-xs font-semibold text-red-700 transition flex items-center gap-1"
+                          className="min-h-[44px] px-2.5 py-1 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg text-xs font-semibold text-red-700 transition flex items-center gap-1"
                           title="Permanently remove deselected contacts from list"
                         >
                           <Trash2 className="w-3 h-3" />
@@ -1277,7 +1297,7 @@ Bextery,07067436817`;
                           setSearchQuery('');
                           setQueuePage(1);
                         }}
-                        className="text-xs text-gray-500 hover:text-gray-700 px-2 py-1"
+                        className="min-h-[44px] text-xs text-gray-500 hover:text-gray-700 px-2 py-1"
                       >
                         Clear
                       </button>
@@ -1383,14 +1403,14 @@ Bextery,07067436817`;
                                               );
                                             }}
                                             title="Click to mark as pending"
-                                            className="px-2 py-0.5 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition"
+                                            className="min-h-[44px] px-2 py-0.5 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition"
                                           >
                                             <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                                             Sent
                                           </button>
                                         ) : isCurrentRunnerTarget ? (
-                                          <span className="px-2 py-0.5 rounded-full bg-[#BD4935] text-white text-[10px] font-bold inline-flex items-center gap-1 animate-pulse">
-                                            🎯 Next Up
+                                          <span className="px-2 py-0.5 rounded-full bg-[#BD4935] text-white text-xs font-bold inline-flex items-center gap-1 animate-pulse">
+                                            Next up
                                           </span>
                                         ) : (
                                           <button
@@ -1400,7 +1420,7 @@ Bextery,07067436817`;
                                               );
                                             }}
                                             title="Click to mark as sent"
-                                            className="px-2 py-0.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 text-[10px] font-medium inline-flex items-center gap-1 cursor-pointer transition"
+                                            className="min-h-[44px] px-2 py-0.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition"
                                           >
                                             Pending
                                           </button>
@@ -1412,7 +1432,7 @@ Bextery,07067436817`;
                                             {contact.name}
                                           </span>
                                           {contact.selected === false && (
-                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-gray-200 text-gray-600">
+                                            <span className="px-1.5 py-0.5 rounded text-xs font-semibold bg-gray-200 text-gray-600">
                                               Skipped
                                             </span>
                                           )}
@@ -1435,14 +1455,15 @@ Bextery,07067436817`;
                                             />
                                             <button
                                               onClick={() => handleSavePhoneEdit(contact.id)}
-                                              className="p-1 bg-[#BD4935] text-white rounded-md text-[10px] hover:bg-[#a63e2c]"
+                                              className="min-w-[44px] min-h-[44px] grid place-items-center bg-[#BD4935] text-white rounded-md hover:bg-[#a63e2c]"
                                               title="Save number"
+                                              aria-label="Save number"
                                             >
                                               <Check className="w-3 h-3" />
                                             </button>
                                             <button
                                               onClick={() => setEditingContactId(null)}
-                                              className="p-1 bg-gray-200 text-gray-700 rounded-md text-[10px] hover:bg-gray-300"
+                                              className="min-h-[44px] p-1 bg-gray-200 text-gray-700 rounded-md text-xs hover:bg-gray-300"
                                               title="Cancel"
                                             >
                                               ✕
@@ -1453,7 +1474,7 @@ Bextery,07067436817`;
                                             {contact.isValid ? (
                                               <span className="font-mono text-gray-700">+{contact.phone}</span>
                                             ) : (
-                                              <span className="text-[10px] text-red-600 font-semibold flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-md border border-red-200">
+                                              <span className="text-xs text-red-600 font-semibold flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-md border border-red-200">
                                                 <AlertCircle className="w-3 h-3" /> No Phone
                                               </span>
                                             )}
@@ -1463,7 +1484,7 @@ Bextery,07067436817`;
                                                 setEditingPhoneValue(contact.phone || contact.rawPhone || '');
                                               }}
                                               title="Edit / fix phone number"
-                                              className="text-gray-400 hover:text-[#BD4935] p-1 transition"
+                                              className="min-h-[44px] text-gray-400 hover:text-[#BD4935] p-1 transition"
                                             >
                                               <Edit2 className="w-3 h-3" />
                                             </button>
@@ -1482,7 +1503,7 @@ Bextery,07067436817`;
                                               setTimeout(() => setCopiedLinkIndex(null), 2000);
                                             }}
                                             title="Copy personalized text"
-                                            className="p-1.5 text-gray-400 hover:text-[#4F4140] rounded-md transition"
+                                            className="min-h-[44px] p-1.5 text-gray-400 hover:text-[#4F4140] rounded-md transition"
                                           >
                                             {copiedLinkIndex === originalIdx ? (
                                               <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -1501,7 +1522,7 @@ Bextery,07067436817`;
                                                   prev.map((c) => (c.id === contact.id ? { ...c, status: 'sent' } : c))
                                                 );
                                               }}
-                                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#25D366] hover:bg-[#1EBE5D] text-white rounded-lg font-semibold text-xs transition shadow-xs cursor-pointer"
+                                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#146C43] hover:bg-[#0F5132] text-white rounded-lg font-semibold text-xs transition shadow-xs cursor-pointer"
                                             >
                                               <PhoneCall className="w-3 h-3" />
                                               Send to {contact.name.split(' ')[0]}
@@ -1513,7 +1534,7 @@ Bextery,07067436817`;
                                                 setEditingContactId(contact.id);
                                                 setEditingPhoneValue(contact.phone || contact.rawPhone || '');
                                               }}
-                                              className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold transition"
+                                              className="min-h-[44px] px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold transition"
                                             >
                                               Fix Number
                                             </button>
@@ -1522,7 +1543,7 @@ Bextery,07067436817`;
                                           <button
                                             onClick={() => deleteSingleContact(contact.id)}
                                             title={`Remove ${contact.name} from queue`}
-                                            className="p-1.5 text-gray-300 hover:text-red-600 rounded-md transition"
+                                            className="min-h-[44px] p-1.5 text-gray-300 hover:text-red-600 rounded-md transition"
                                           >
                                             <Trash2 className="w-3.5 h-3.5" />
                                           </button>
@@ -1550,7 +1571,7 @@ Bextery,07067436817`;
                               <button
                                 onClick={() => setQueuePage((p) => Math.max(1, p - 1))}
                                 disabled={queuePage <= 1}
-                                className="px-3 py-1.5 rounded-lg border border-[#D0B7B2]/60 hover:bg-[#FAF3F1] font-semibold flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                                className="min-h-[44px] px-3 py-1.5 rounded-lg border border-[#D0B7B2]/60 hover:bg-[#FAF3F1] font-semibold flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed transition"
                               >
                                 <ChevronLeft className="w-3.5 h-3.5" /> Previous
                               </button>
@@ -1560,7 +1581,7 @@ Bextery,07067436817`;
                               <button
                                 onClick={() => setQueuePage((p) => Math.min(totalQueuePages, p + 1))}
                                 disabled={queuePage >= totalQueuePages}
-                                className="px-3 py-1.5 rounded-lg border border-[#D0B7B2]/60 hover:bg-[#FAF3F1] font-semibold flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                                className="min-h-[44px] px-3 py-1.5 rounded-lg border border-[#D0B7B2]/60 hover:bg-[#FAF3F1] font-semibold flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed transition"
                               >
                                 Next <ChevronRight className="w-3.5 h-3.5" />
                               </button>
@@ -1583,7 +1604,7 @@ Bextery,07067436817`;
               <h2 className="text-xl font-bold text-[#4F4140]">
                 Step-by-Step Meta WhatsApp Cloud API Setup Guide
               </h2>
-              <p className="text-sm text-[#9A684D] mt-1">
+              <p className="text-sm text-[#7A5340] mt-1">
                 Follow these steps to set up your verified Meta developer account and send automated template broadcasts.
               </p>
             </div>
@@ -1652,7 +1673,7 @@ Bextery,07067436817`;
                       <strong>Body Text:</strong> Hello {'{{1}}'}! Special treats from Bextery Bites are freshly baked and ready for you today.
                     </p>
                   </div>
-                  <p className="text-[11px] text-[#9A684D]">
+                  <p className="text-xs text-[#7A5340]">
                     Note: <code>{'{{1}}'}</code> is where the customer&apos;s name will be automatically inserted by our bot!
                   </p>
                 </div>
@@ -1705,7 +1726,7 @@ WHATSAPP_TEMPLATE_LANG="en_US"`}
                 <Settings className="w-5 h-5 text-[#BD4935]" />
                 Direct API Credentials
               </h2>
-              <p className="text-xs text-[#9A684D] mt-1">
+              <p className="text-xs text-[#7A5340] mt-1">
                 You can optionally enter your Meta credentials here to test immediately without updating the server <code>.env.local</code>.
               </p>
             </div>
@@ -1741,8 +1762,8 @@ WHATSAPP_TEMPLATE_LANG="en_US"`}
                 />
               </div>
 
-              <div className="p-3 bg-[#FAF3F1] rounded-xl border border-[#D0B7B2]/40 text-[11px] text-[#4F4140] space-y-1">
-                <p className="font-semibold text-[#BD4935]">🔒 Security Note:</p>
+              <div className="p-3 bg-[#FAF3F1] rounded-xl border border-[#D0B7B2]/40 text-xs text-[#4F4140] space-y-1">
+                <p className="font-semibold text-[#BD4935]">Keep these private</p>
                 <p>
                   These credentials stay in your browser session for this test. For production, store them in your server&apos;s <code>.env.local</code> file so they remain private.
                 </p>
@@ -1753,7 +1774,7 @@ WHATSAPP_TEMPLATE_LANG="en_US"`}
                   setActiveTab('broadcast');
                   addLog('Saved temporary Meta API credentials', 'info');
                 }}
-                className="w-full py-2.5 bg-[#BD4935] hover:bg-[#a63e2c] text-white font-semibold text-xs rounded-xl transition"
+                className="min-h-[44px] w-full py-2.5 bg-[#BD4935] hover:bg-[#a63e2c] text-white font-semibold text-xs rounded-xl transition"
               >
                 Apply & Return to Broadcast
               </button>
@@ -1764,16 +1785,26 @@ WHATSAPP_TEMPLATE_LANG="en_US"`}
 
       {/* Modal: Paste Raw Text / Numbers */}
       {showPasteModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4">
-            <h3 className="font-bold text-base text-[#4F4140]">
-              Paste Contacts (CSV or Name, Phone)
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="paste-title"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setShowPasteModal(false);
+          }}
+        >
+          <div ref={pasteRef} className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4">
+            <h3 id="paste-title" className="font-bold text-base text-[#4F4140]">
+              Paste contacts (CSV or Name, Phone)
             </h3>
-            <p className="text-xs text-[#9A684D]">
+            <p className="text-xs text-[#7A5340]">
               Format: One contact per line with Name and Phone separated by comma or tab.
             </p>
             <textarea
               rows={8}
+              data-autofocus
+              aria-labelledby="paste-title"
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
               placeholder={`Amaka Adeleke, 07067436817\nBabatunde Ojo, 08031234567\nChioma Eze, +2349023456789`}
@@ -1782,13 +1813,13 @@ WHATSAPP_TEMPLATE_LANG="en_US"`}
             <div className="flex justify-end gap-2">
               <button
                 onClick={() => setShowPasteModal(false)}
-                className="px-4 py-2 border border-gray-300 text-xs font-semibold rounded-xl text-gray-700 hover:bg-gray-50"
+                className="min-h-[44px] px-4 py-2 border border-gray-300 text-xs font-semibold rounded-xl text-gray-700 hover:bg-gray-50"
               >
                 Cancel
               </button>
               <button
                 onClick={handlePasteSubmit}
-                className="px-4 py-2 bg-[#BD4935] text-white text-xs font-semibold rounded-xl hover:bg-[#a63e2c]"
+                className="min-h-[44px] px-4 py-2 bg-[#BD4935] text-white text-xs font-semibold rounded-xl hover:bg-[#a63e2c]"
               >
                 Import Contacts
               </button>

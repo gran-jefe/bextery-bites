@@ -20,7 +20,7 @@ import { DEFAULT_CATALOG, DEFAULT_PRODUCTS, DEFAULT_STORE_SETTINGS } from './def
 import { applyStockMoves, cleanVariants, lineKey, stockForLine, sumStock } from './variants'
 import type {
   BespokeRequest,
-  BespokeStatus,
+  NeededTime,
   Catalog,
   Coupon,
   Expense,
@@ -473,6 +473,8 @@ export interface CreateOrderInput {
   couponCode?: string
   total: number
   receiptUrl: string
+  neededOn: string
+  neededTime: NeededTime
 }
 
 export async function createOrder(input: CreateOrderInput): Promise<Order> {
@@ -493,6 +495,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     subtotal: Number(input.subtotal),
     total: Number(input.total),
     receiptUrl: input.receiptUrl,
+    neededOn: input.neededOn,
+    neededTime: input.neededTime,
     status: 'pending_verification' as const,
     createdAt: now,
     updatedAt: now,
@@ -509,6 +513,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     itemCount,
     total: orderDoc.total,
     dispatchNote: '',
+    neededOn: input.neededOn,
+    neededTime: input.neededTime,
     updatedAt: now,
   }
 
@@ -544,6 +550,9 @@ export interface CreateOfflineOrderInput {
   soldAt?: string
   /** Money received at the time of sale. Omit when paid in full. */
   payments?: OrderPayment[]
+  /** When the customer needs it. Omit for sales handed over on the spot. */
+  neededOn?: string
+  neededTime?: NeededTime
 }
 
 export async function createOfflineOrder(input: CreateOfflineOrderInput): Promise<Order> {
@@ -555,6 +564,9 @@ export async function createOfflineOrder(input: CreateOfflineOrderInput): Promis
   const itemCount = input.items.reduce((sum, i) => sum + i.quantity, 0)
   const cleanSource = input.offlineSource.trim() || 'In person / Walk-in'
   const deliveryFee = Math.max(0, Number(input.deliveryFee) || 0)
+  const needed = input.neededOn
+    ? { neededOn: input.neededOn, ...(input.neededTime ? { neededTime: input.neededTime } : {}) }
+    : {}
   const subtotal = Number(input.subtotal)
   const total = Number(input.total)
 
@@ -580,6 +592,7 @@ export async function createOfflineOrder(input: CreateOfflineOrderInput): Promis
     updatedAt: now,
     ...(Number(input.discount) > 0 ? { discount: Math.round(Number(input.discount)) } : {}),
     ...(Array.isArray(input.payments) ? { payments: input.payments.map(cleanPayment) } : {}),
+    ...needed,
   }
 
   const trackingDoc: OrderTrackingInfo = {
@@ -589,10 +602,11 @@ export async function createOfflineOrder(input: CreateOfflineOrderInput): Promis
     itemCount,
     total: orderDoc.total,
     dispatchNote: '',
+    ...needed,
     updatedAt: now,
   }
 
-  // Record what the pieces cost today, so later cost changes don't rewrite this sale's profit.
+  // Record what the items cost today, so later cost changes don't rewrite this sale's profit.
   const book = await costBookFor(input.items.map((i) => i.productId)).catch(() => null)
   if (book) (orderDoc as Partial<Order>).itemCosts = snapshotItemCosts(input.items, book)
 
@@ -713,7 +727,7 @@ export function isStockDeducted(order: Pick<Order, 'status' | 'channel' | 'stock
 export interface HeldLine {
   productId: string
   variantId?: string
-  /** Customer-facing name including the option, e.g. "Dupree (Gold / Large)". */
+  /** Customer-facing name including the option, e.g. "Foil cake (Red velvet / Single pan)". */
   name: string
   quantity: number
 }
@@ -769,13 +783,13 @@ function planStockMove(
 }
 
 /**
- * Thrown when confirming payment would take a product below zero stock (the same bag was
+ * Thrown when confirming payment would take a product below zero stock (the same cake was
  * sold twice before either payment was verified). Carries an admin-readable message.
  */
 export class StockShortageError extends Error {
   constructor(public readonly shortages: string[]) {
     super(
-      `Not enough stock to confirm this order: ${shortages.join('; ')}. Restock the piece in Inventory, or cancel and refund the order.`
+      `Not enough stock to confirm this order: ${shortages.join('; ')}. Restock it in Inventory, or cancel and refund the order.`
     )
     this.name = 'StockShortageError'
   }
@@ -840,7 +854,7 @@ export async function updateOrderStatus(
         return p ? stockForLine(p, l.variantId) : null
       }
 
-      // First time the order counts as paid: record what its pieces cost right now.
+      // First time the order counts as paid: record what its items cost right now.
       let itemCosts: (number | null)[] | null = null
       if (PAID_STATUSES.includes(newStatus) && !Array.isArray(stored.itemCosts)) {
         const costIds = Array.from(new Set(stored.items.map((i) => i.productId).filter((id) => id && id !== 'custom')))
@@ -932,6 +946,23 @@ export async function updateOrderStatus(
   return { stockChange }
 }
 
+/** Moves an order to another day. The customer's tracking page shows the new date. */
+export async function updateOrderNeeded(order: Order, neededOn: string, neededTime: NeededTime): Promise<void> {
+  const patch = { neededOn, neededTime, updatedAt: new Date().toISOString() }
+  if (isFirebaseConfigured && db) {
+    const batch = writeBatch(db)
+    batch.update(doc(db, 'orders', order.id), patch)
+    batch.update(doc(db, 'orderTracking', order.orderCode), patch)
+    await batch.commit()
+    return
+  }
+  const orders = readDemo<Order[]>(DEMO_KEYS.orders, [])
+  writeDemo(
+    DEMO_KEYS.orders,
+    orders.map((o) => (o.id === order.id ? { ...o, ...patch } : o))
+  )
+}
+
 export async function lookupOrderTracking(orderCode: string): Promise<OrderTrackingInfo | null> {
   const code = orderCode.trim().toUpperCase()
   if (!code) return null
@@ -952,24 +983,42 @@ export async function lookupOrderTracking(orderCode: string): Promise<OrderTrack
     itemCount: found.items.reduce((s, i) => s + i.quantity, 0),
     total: found.total,
     dispatchNote: found.dispatchNote,
+    neededOn: found.neededOn,
+    neededTime: found.neededTime,
     updatedAt: found.updatedAt,
   }
 }
 
-/* ---------- Bespoke Requests ---------- */
-export async function createBespokeRequest(
-  input: Omit<BespokeRequest, 'id' | 'status' | 'createdAt'>
-): Promise<BespokeRequest> {
-  const now = new Date().toISOString()
+/* ---------- Custom orders ---------- */
+export type CustomOrderInput = Omit<
+  BespokeRequest,
+  'id' | 'status' | 'createdAt' | 'quotedPrice' | 'orderId' | 'orderCode'
+>
+
+export async function createBespokeRequest(input: CustomOrderInput): Promise<BespokeRequest> {
+  // Firestore rejects undefined, so optional answers are left off rather than blank.
+  const optional = Object.fromEntries(
+    Object.entries({
+      occasion: input.occasion?.trim(),
+      eventDate: input.eventDate,
+      neededTime: input.neededTime,
+      servings: input.servings?.trim(),
+      inscription: input.inscription?.trim(),
+      dietaryNeed: input.dietaryNeed?.trim(),
+      fulfilment: input.fulfilment,
+      deliveryArea: input.deliveryArea?.trim(),
+    }).filter(([, v]) => v)
+  ) as Partial<BespokeRequest>
   const payload = {
     customerName: input.customerName.trim(),
     customerPhone: input.customerPhone.trim(),
-    shape: input.shape.trim(),
-    beadColour: input.beadColour.trim(),
+    cakeType: input.cakeType.trim(),
+    flavor: input.flavor.trim(),
+    ...optional,
     estimatedPrice: Number(input.estimatedPrice),
     notes: input.notes.trim(),
     status: 'new' as const,
-    createdAt: now,
+    createdAt: new Date().toISOString(),
   }
 
   if (isFirebaseConfigured && db) {
@@ -983,25 +1032,37 @@ export async function createBespokeRequest(
   return saved
 }
 
+/** Requests sent before the custom order form was rebuilt kept these answers under other names. */
+type StoredRequest = BespokeRequest & { shape?: string; beadColour?: string }
+
+function readRequest(r: StoredRequest): BespokeRequest {
+  const { shape, beadColour, ...rest } = r
+  return { ...rest, cakeType: r.cakeType || shape || 'Custom cake', flavor: r.flavor || beadColour || '' }
+}
+
 export async function fetchBespokeRequests(): Promise<BespokeRequest[]> {
   if (isFirebaseConfigured && db) {
     const snap = await getDocs(
       query(collection(db, 'bespokeRequests'), orderBy('createdAt', 'desc'))
     )
-    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BespokeRequest, 'id'>) }))
+    return snap.docs.map((d) => readRequest({ ...(d.data() as StoredRequest), id: d.id }))
   }
-  return readDemo<BespokeRequest[]>(DEMO_KEYS.bespoke, [])
+  return readDemo<StoredRequest[]>(DEMO_KEYS.bespoke, []).map(readRequest)
 }
 
-export async function updateBespokeStatus(id: string, status: BespokeStatus): Promise<void> {
+export async function updateBespokeRequest(
+  id: string,
+  patch: Partial<Pick<BespokeRequest, 'status' | 'quotedPrice' | 'orderId' | 'orderCode'>>
+): Promise<void> {
+  const change = { ...patch, updatedAt: new Date().toISOString() }
   if (isFirebaseConfigured && db) {
-    await updateDoc(doc(db, 'bespokeRequests', id), { status })
+    await updateDoc(doc(db, 'bespokeRequests', id), change)
     return
   }
   const rows = readDemo<BespokeRequest[]>(DEMO_KEYS.bespoke, [])
   writeDemo(
     DEMO_KEYS.bespoke,
-    rows.map((r) => (r.id === id ? { ...r, status } : r))
+    rows.map((r) => (r.id === id ? { ...r, ...change } : r))
   )
 }
 

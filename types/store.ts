@@ -10,7 +10,22 @@ export type OrderChannel = 'online' | 'offline'
 
 export type PaymentMethod = 'bank_transfer' | 'cash' | 'pos' | 'other'
 
-export type BespokeStatus = 'new' | 'quoted' | 'in_progress' | 'completed'
+export type BespokeStatus = 'new' | 'quoted' | 'in_progress' | 'completed' | 'declined'
+
+/** Part of the day an order is needed. */
+export type NeededTime = 'morning' | 'afternoon' | 'evening'
+
+/** How much notice the bakery needs, set by the owner. */
+export interface BakingRules {
+  /** Days of notice for menu items. 0 = same day, before the cut-off. */
+  leadDays: number
+  /** Orders placed from this hour (0 to 24, Nigeria time) count as placed the next day. */
+  cutoffHour: number
+  /** Days of notice for custom cakes. */
+  customLeadDays: number
+  /** Weekdays with no pickup or delivery: 0 = Sunday. */
+  closedDays: number[]
+}
 
 /** A price reduction: a percentage off, or a fixed Naira amount off. */
 export interface Discount {
@@ -154,6 +169,9 @@ export interface Order {
   /** Set once the app has put this order's stock back (on cancel). */
   stockRestored?: boolean
   dispatchNote?: string
+  /** Day the customer needs it, Nigeria time: "2026-12-26". Missing on older orders. */
+  neededOn?: string
+  neededTime?: NeededTime
   /**
    * What each line cost the business per unit, recorded when the order was paid (same order as
    * `items`). null = no cost price was set then. Admin-only data, never written by customers.
@@ -184,6 +202,8 @@ export interface OrderTrackingInfo {
   itemCount: number
   total: number
   dispatchNote?: string
+  neededOn?: string
+  neededTime?: NeededTime
   updatedAt: string
 }
 
@@ -192,11 +212,31 @@ export interface BespokeRequest {
   id: string
   customerName: string
   customerPhone: string
-  /** Cake type / dietary category, e.g. "2-Tier Celebration Cake" or "Diabetic-Friendly Low-GI". */
-  shape: string
-  /** Flavor / formulation preference, e.g. "Red Velvet & Chocolate Duo". */
-  beadColour: string
+  /** e.g. "2-tier cake". */
+  cakeType: string
+  /** e.g. "Red velvet". */
+  flavor: string
+  /** e.g. "Birthday". */
+  occasion?: string
+  /** Day it's needed: "2026-12-26". */
+  eventDate?: string
+  neededTime?: NeededTime
+  /** e.g. "20 to 30 people". */
+  servings?: string
+  /** Words to write on the cake. */
+  inscription?: string
+  /** Allergies or dietary needs. */
+  dietaryNeed?: string
+  fulfilment?: 'pickup' | 'delivery'
+  /** Area or address, for delivery. */
+  deliveryArea?: string
+  /** Starting price shown to the customer. */
   estimatedPrice: number
+  /** Price the bakery agreed with the customer. Admin only. */
+  quotedPrice?: number
+  /** The order created from this request. Admin only. */
+  orderId?: string
+  orderCode?: string
   notes: string
   status: BespokeStatus
   createdAt: string
@@ -213,6 +253,8 @@ export interface DeliveryZone {
   freeOver?: number
   /** Short extra detail shown under the option at checkout. */
   note?: string
+  /** Customers collect from the bakery, so no address is needed. Missing = worked out from the name. */
+  pickup?: boolean
 }
 
 export interface StoreSettings {
@@ -225,6 +267,8 @@ export interface StoreSettings {
   instagramHandle: string
   tiktokHandle?: string
   deliveryZones: DeliveryZone[]
+  /** Missing until the owner saves it; read through bakingRules(). */
+  baking?: BakingRules
 }
 
 /** The stretch of time a cost covers. Analytics spreads the amount evenly across its days. */

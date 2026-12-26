@@ -25,7 +25,7 @@ function toRows<T extends { id: string }>(items: T[]): Row<T>[] {
 }
 
 /**
- * Admin › Catalogue: the categories customers browse by (Bags, Waist beads…) and the themed
+ * Admin › Catalogue: the categories customers browse by (Celebration cakes, Parfaits…) and the themed
  * collections (Prima, Owambe…). Order here is the order on the storefront.
  */
 export function AdminCatalog({ catalog, products, loadFailed, onRefresh }: Props) {
@@ -155,7 +155,7 @@ export function AdminCatalog({ catalog, products, loadFailed, onRefresh }: Props
                           </span>
                           <div className="flex-1 min-w-0">
                             <label htmlFor={`${kind}-${row.key}-highlight`} className="block text-xs font-semibold text-[#7A5340] mb-1">
-                              Highlight piece on the shop&apos;s front page
+                              Highlight item on the shop&apos;s front page
                             </label>
                             <select
                               id={`${kind}-${row.key}-highlight`}
@@ -168,8 +168,8 @@ export function AdminCatalog({ catalog, products, loadFailed, onRefresh }: Props
                                 {row.isNew
                                   ? 'Save this category first'
                                   : inCategory.length === 0
-                                  ? 'No pieces with photos yet'
-                                  : 'Automatic (top featured piece)'}
+                                  ? 'No items with photos yet'
+                                  : 'Automatic (top featured item)'}
                               </option>
                               {inCategory.map((p) => (
                                 <option key={p.id} value={p.id}>
@@ -329,7 +329,7 @@ export function AdminCatalog({ catalog, products, loadFailed, onRefresh }: Props
             type="button"
             onClick={() => addRow('categories')}
             disabled={loadFailed}
-            className="min-h-[44px] px-3.5 rounded-xl border border-[#BD4935]/40 text-[#BD4935] hover:bg-[#FCEBE7] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+            className="min-h-[44px] px-3.5 rounded-xl border border-[#BD4935]/40 text-[#BD4935] hover:bg-[#FDF3F0] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             Add category
@@ -348,7 +348,7 @@ export function AdminCatalog({ catalog, products, loadFailed, onRefresh }: Props
             type="button"
             onClick={() => addRow('collections')}
             disabled={loadFailed}
-            className="min-h-[44px] px-3.5 rounded-xl border border-[#BD4935]/40 text-[#BD4935] hover:bg-[#FCEBE7] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+            className="min-h-[44px] px-3.5 rounded-xl border border-[#BD4935]/40 text-[#BD4935] hover:bg-[#FDF3F0] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             Add collection

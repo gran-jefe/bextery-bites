@@ -229,7 +229,7 @@ export function AdminReports({ orders, products, expenses, bespoke, catalog, cos
                 {[
                   ['Orders placed', s.ordersPlaced.toLocaleString('en-NG')],
                   ['Verified sales', formatNaira(Math.round(s.sales))],
-                  ['Cost of pieces + expenses', formatNaira(Math.round(s.costOfGoods + s.expenses))],
+                  ['Cost of items + expenses', formatNaira(Math.round(s.costOfGoods + s.expenses))],
                   [s.profit < 0 ? 'Loss' : 'Profit', formatNaira(Math.round(s.profit))],
                 ].map(([label, value]) => (
                   <div key={label} className="bg-white p-4">

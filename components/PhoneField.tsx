@@ -14,7 +14,7 @@ interface Props {
   onBlur?: () => void
   error?: string
   hint?: string
-  /** 'light' for cream forms, 'dark' for the teal custom-order section. */
+  /** 'light' for cream forms, 'dark' for dark sections. */
   tone?: 'light' | 'dark'
 }
 
@@ -69,7 +69,7 @@ export function PhoneField({
         {label}
       </label>
       <div
-        className={`flex min-h-[44px] rounded-xl border ${border} ${field} focus-within:outline-2 focus-within:outline-offset-2 ${
+        className={`flex min-h-[46px] rounded-xl border ${border} ${field} focus-within:outline-2 focus-within:outline-offset-2 ${
           dark ? 'focus-within:outline-[#E8A89A]' : 'focus-within:outline-[#BD4935]'
         }`}
       >

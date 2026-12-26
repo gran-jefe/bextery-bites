@@ -33,7 +33,7 @@ export function CartDrawer() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#3B2F2E]/60 backdrop-blur-xs flex justify-end"
+      className="fixed inset-0 z-50 bg-[#3B2F2E]/60 flex justify-end"
       role="dialog"
       aria-modal="true"
       aria-labelledby="cart-drawer-title"
@@ -49,13 +49,13 @@ export function CartDrawer() {
           <div className="flex items-center gap-2.5">
             <ShoppingBag className="w-5 h-5 text-[#BD4935]" />
             <h2 id="cart-drawer-title" className="font-display text-lg font-bold text-[#4F4140]">
-              Your cart ({totalCount})
+              Your basket ({totalCount})
             </h2>
           </div>
           <button
             type="button"
             onClick={() => setDrawerOpen(false)}
-            aria-label="Close cart"
+            aria-label="Close basket"
             className="min-w-[44px] min-h-[44px] rounded-xl border border-[#D0B7B2] text-[#7A5340] hover:text-[#4F4140] hover:bg-[#F4E6E2] flex items-center justify-center transition-colors"
           >
             <X className="w-5 h-5" />
@@ -66,15 +66,15 @@ export function CartDrawer() {
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {items.length === 0 ? (
             <div className="h-72 flex flex-col items-center justify-center text-center px-4 space-y-4">
-              <div className="w-14 h-14 rounded-2xl bg-[#FCEBE7] text-[#BD4935] flex items-center justify-center">
+              <div className="w-14 h-14 rounded-2xl bg-[#FDF3F0] text-[#BD4935] flex items-center justify-center">
                 <ShoppingBag className="w-7 h-7" />
               </div>
               <div className="space-y-1">
                 <p className="font-display text-lg font-bold text-[#4F4140]">
-                  Your cart is empty
+                  Your basket is empty
                 </p>
                 <p className="text-sm text-[#7A5340]">
-                  Browse our daily bakes or clinical nutrition line to build your order.
+                  Add something from the menu to start your order.
                 </p>
               </div>
               <button
@@ -82,7 +82,7 @@ export function CartDrawer() {
                 onClick={() => setDrawerOpen(false)}
                 className="min-h-[44px] px-5 rounded-xl bg-[#BD4935] text-white text-sm font-semibold hover:bg-[#3B2F2E] transition-colors"
               >
-                Explore the collection
+                See the menu
               </button>
             </div>
           ) : (
@@ -94,6 +94,8 @@ export function CartDrawer() {
                 {item.imageUrl ? (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img
+                    width={80}
+                    height={80}
                     src={item.imageUrl}
                     alt={item.name}
                     className="w-20 h-20 rounded-xl object-cover bg-[#EAD5CE] shrink-0"
@@ -159,14 +161,14 @@ export function CartDrawer() {
               </span>
             </div>
             <p className="text-xs text-[#7A5340]">
-              Delivery zone and bank transfer receipt upload are completed at checkout.
+              You choose your date, and pickup or delivery, at checkout.
             </p>
             <Link
               href="/checkout"
               onClick={() => setDrawerOpen(false)}
               className="w-full min-h-[48px] rounded-xl bg-[#BD4935] hover:bg-[#3B2F2E] text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors shadow-sm"
             >
-              <span>Proceed to checkout</span>
+              <span>Go to checkout</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

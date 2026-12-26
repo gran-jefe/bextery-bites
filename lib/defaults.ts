@@ -168,7 +168,7 @@ export const DEFAULT_PRODUCTS: Product[] = [
     stock: 8,
     tag: 'Clinical Formulation (Rx)',
     description:
-      'Formulated specifically for diabetics and elders. Zero refined sugar, sweetened with pure erythritol/monk fruit, low glycemic load.',
+      'Made with no refined sugar, sweetened with erythritol and monk fruit. If you manage diabetes, check with your doctor or dietitian about portions.',
     imageUrl: '',
     gradient: 'from-emerald-800 to-teal-950',
     active: true,
@@ -205,16 +205,16 @@ export const DEFAULT_PRODUCTS: Product[] = [
   },
   {
     id: 'gluten-allergen-safe',
-    name: 'Gluten-Safe / Celiac Pastry Box',
+    name: 'Wheat-Free Pastry Box',
     collection: 'Dietitian Rx Line',
     categoryId: 'clinical',
     collectionId: 'clinical-rx',
     price: 15000,
     priceNote: 'Custom dietary consult',
     stock: 6,
-    tag: 'Allergen Conscious',
+    tag: 'Almond & coconut flour',
     description:
-      'Baked in a dedicated allergen-conscious cycle for customers with gluten sensitivities, PCOS, or celiac requirements.',
+      'Baked with almond and coconut flour instead of wheat. If you have coeliac disease or a serious allergy, message us before ordering.',
     imageUrl: '',
     gradient: 'from-teal-900 to-stone-900',
     active: true,
@@ -243,24 +243,37 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     { id: 'oluyole-ringroad', label: 'Oluyole Estate / Ring Road', fee: 2000, eta: 'Same day (3-5 hrs)' },
     { id: 'akobo-generalgas', label: 'Akobo / General Gas', fee: 2000, eta: 'Same day (3-5 hrs)' },
     { id: 'jericho-dugbe', label: 'Jericho / Onireke / Dugbe', fee: 1800, eta: 'Same day (2-4 hrs)' },
-    { id: 'pickup', label: 'Bakery Pickup (Ibadan)', fee: 0, eta: 'Ready at scheduled slot' },
+    { id: 'pickup', label: 'Pickup from the bakery', fee: 0, eta: 'Ready at your chosen time', pickup: true },
   ],
 }
 
-export const BESPOKE_CAKE_TYPES = [
-  { id: 'bento', name: 'Custom Bento Cake', price: 8500 },
-  { id: 'single-tier', name: '8-inch Celebration Cake', price: 25000 },
-  { id: 'two-tier', name: '2-Tier Milestone Cake', price: 55000 },
-  { id: 'clinical-rx', name: 'Clinical / Diabetic Formulation', price: 14000 },
-  { id: 'event-box', name: 'Event Pastry & Parfait Tray', price: 30000 },
+/** Custom order choices and their starting prices. */
+export const CUSTOM_CAKE_TYPES = [
+  { id: 'bento', name: 'Bento cake', price: 8500 },
+  { id: 'single-tier', name: '8-inch celebration cake', price: 25000 },
+  { id: 'two-tier', name: '2-tier cake', price: 55000 },
+  { id: 'low-sugar', name: 'Low-GI or no-added-sugar cake', price: 14000 },
+  { id: 'event-box', name: 'Event pastry and parfait tray', price: 30000 },
 ]
 
-export const BESPOKE_FLAVORS = [
-  { id: 'red-velvet', name: 'Signature Red Velvet', extra: 0, swatch: 'linear-gradient(135deg,#BD4935,#7A1B14)' },
-  { id: 'chocolate-fudge', name: 'Decadent Chocolate Fudge', extra: 0, swatch: 'linear-gradient(135deg,#4F4140,#2C2221)' },
-  { id: 'vanilla-caramel', name: 'Vanilla Bean & Salted Caramel', extra: 0, swatch: 'linear-gradient(135deg,#E7C8A0,#9A684D)' },
-  { id: 'low-gi', name: 'Sugar-Free Low-GI Almond', extra: 3500, swatch: 'linear-gradient(135deg,#065F46,#0F766E)' },
+export const CUSTOM_FLAVOURS = [
+  { id: 'red-velvet', name: 'Red velvet', extra: 0 },
+  { id: 'chocolate-fudge', name: 'Chocolate fudge', extra: 0 },
+  { id: 'vanilla-caramel', name: 'Vanilla and salted caramel', extra: 0 },
+  { id: 'low-gi', name: 'Low-GI almond, no added sugar', extra: 3500 },
 ]
+
+export const CUSTOM_OCCASIONS = [
+  'Birthday',
+  'Wedding or engagement',
+  'Anniversary',
+  'Graduation',
+  'Baby shower or naming',
+  'Office or corporate',
+  'Something else',
+]
+
+export const CUSTOM_SERVINGS = ['Up to 10 people', '10 to 20 people', '20 to 40 people', '40 to 80 people', 'More than 80 people']
 
 /** Nigerian NUBAN account numbers are exactly 10 digits. */
 export const NUBAN_PATTERN = /^\d{10}$/

@@ -119,6 +119,13 @@ service cloud.firestore {
       return val is timestamp || validString(val, 1, 64);
     }
 
+    // When an order is needed: "2026-12-26" plus a part of the day. Both optional (older orders
+    // and walk-in sales have neither).
+    function hasValidNeeded(data) {
+      return (!('neededOn' in data) || (data.neededOn is string && data.neededOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
+        (!('neededTime' in data) || data.neededTime in ['morning', 'afternoon', 'evening']);
+    }
+
     function isValidOrderStatus(status) {
       return status in [
         'pending_verification',
@@ -253,6 +260,7 @@ service cloud.firestore {
         (!('paymentMethod' in data) || data.paymentMethod in ['bank_transfer', 'cash', 'pos', 'other']) &&
         validOptionalString(data, 'offlineSource', 80) &&
         (!('stockDeducted' in data) || data.stockDeducted is bool) &&
+        hasValidNeeded(data) &&
         ((isOffline && isValidOfflineContactAndReceipt(data)) ||
          (!isOffline && isValidOnlineContactAndReceipt(data))) &&
         isValidTimestampOrString(data.createdAt) &&
@@ -279,7 +287,7 @@ service cloud.firestore {
         'deliveryZone', 'deliveryFee', 'address', 'notes',
         'items', 'subtotal', 'discount', 'couponCode', 'total', 'receiptUrl',
         'status', 'channel', 'paymentMethod', 'offlineSource', 'stockDeducted',
-        'itemCosts', 'orderNumber', 'payments', 'createdAt', 'updatedAt'
+        'itemCosts', 'orderNumber', 'payments', 'neededOn', 'neededTime', 'createdAt', 'updatedAt'
       ];
       let isOffline = 'channel' in data && data.channel == 'offline';
       let isGuestValid = !isOffline &&
@@ -302,7 +310,8 @@ service cloud.firestore {
         'deliveryZone', 'deliveryFee', 'address', 'notes',
         'items', 'subtotal', 'discount', 'couponCode', 'total', 'receiptUrl',
         'status', 'channel', 'paymentMethod', 'offlineSource', 'stockDeducted',
-        'stockRestored', 'dispatchNote', 'itemCosts', 'orderNumber', 'payments', 'createdAt', 'updatedAt'
+        'stockRestored', 'dispatchNote', 'itemCosts', 'orderNumber', 'payments',
+        'neededOn', 'neededTime', 'createdAt', 'updatedAt'
       ];
       let isOffline = 'channel' in existing && existing.channel == 'offline';
       // stockDeducted / stockRestored track whether this order holds stock, so cancelling can
@@ -310,7 +319,8 @@ service cloud.firestore {
       return data.keys().hasOnly(allowedKeys) &&
         isValidOrderCore(data, isOffline) &&
         data.diff(existing).affectedKeys().hasOnly([
-          'status', 'dispatchNote', 'updatedAt', 'stockDeducted', 'stockRestored', 'itemCosts', 'orderNumber', 'payments'
+          'status', 'dispatchNote', 'updatedAt', 'stockDeducted', 'stockRestored', 'itemCosts', 'orderNumber', 'payments',
+          'neededOn', 'neededTime'
         ]) &&
         // Payments are only ever added to, never edited or removed (an audit trail of money in).
         (!('payments' in data) || (data.payments is list && data.payments.size() <= 100 &&
@@ -328,7 +338,7 @@ service cloud.firestore {
     function isValidOrderTracking(data, docOrderCode) {
       let allowedKeys = [
         'orderCode', 'orderNumber', 'status', 'deliveryZone', 'itemCount',
-        'total', 'dispatchNote', 'updatedAt'
+        'total', 'dispatchNote', 'neededOn', 'neededTime', 'updatedAt'
       ];
       let requiredKeys = [
         'orderCode', 'status', 'deliveryZone', 'itemCount',
@@ -344,6 +354,7 @@ service cloud.firestore {
         data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 10000 &&
         data.total is number && data.total > 0 && data.total < 1000000000 &&
         validOptionalString(data, 'dispatchNote', 500) &&
+        hasValidNeeded(data) &&
         isValidTimestampOrString(data.updatedAt);
     }
 
@@ -352,6 +363,9 @@ service cloud.firestore {
       let allowedKeys = [
         'customerName', 'customerPhone', 'customerEmail',
         'cakeType', 'flavor', 'dietaryNeed', 'occasion', 'eventDate', 'servings',
+        'neededTime', 'inscription', 'fulfilment', 'deliveryArea',
+        'quotedPrice', 'orderId', 'orderCode',
+        // Names used before the custom order form was rebuilt; kept so older requests can be updated.
         'shape', 'beadColour',
         'estimatedPrice', 'notes', 'status', 'createdAt', 'updatedAt'
       ];
@@ -365,10 +379,17 @@ service cloud.firestore {
         (!('customerEmail' in data) || data.customerEmail == '' || isValidEmail(data.customerEmail)) &&
         validOptionalString(data, 'cakeType', 80) &&
         validOptionalString(data, 'flavor', 80) &&
-        validOptionalString(data, 'dietaryNeed', 120) &&
+        validOptionalString(data, 'dietaryNeed', 200) &&
         validOptionalString(data, 'occasion', 80) &&
         validOptionalString(data, 'eventDate', 64) &&
         validOptionalString(data, 'servings', 40) &&
+        (!('neededTime' in data) || data.neededTime in ['morning', 'afternoon', 'evening']) &&
+        validOptionalString(data, 'inscription', 120) &&
+        (!('fulfilment' in data) || data.fulfilment in ['pickup', 'delivery']) &&
+        validOptionalString(data, 'deliveryArea', 200) &&
+        (!('quotedPrice' in data) || (data.quotedPrice is number && data.quotedPrice > 0 && data.quotedPrice < 1000000000)) &&
+        validOptionalString(data, 'orderId', 120) &&
+        validOptionalString(data, 'orderCode', 40) &&
         validOptionalString(data, 'shape', 80) &&
         validOptionalString(data, 'beadColour', 80) &&
         // 0 = a custom cake or clinical diet consultation the bakery quotes after review.
@@ -460,7 +481,9 @@ service cloud.firestore {
 
     match /bespokeRequests/{requestId} {
       allow create: if isValidBespokeRequest(request.resource.data) &&
-        request.resource.data.status == 'new';
+        request.resource.data.status == 'new' &&
+        // Prices agreed and linked orders are the bakery's to set.
+        !request.resource.data.keys().hasAny(['quotedPrice', 'orderId', 'orderCode']);
       allow get, list: if isAdmin();
       allow update: if isAdmin() &&
         isValidBespokeRequest(request.resource.data) &&

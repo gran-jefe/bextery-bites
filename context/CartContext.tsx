@@ -19,7 +19,7 @@ interface CartContextValue {
   items: CartItem[]
   isDrawerOpen: boolean
   setDrawerOpen: (open: boolean) => void
-  /** Products with colour/size options must be added with the chosen variant. */
+  /** Products with flavour/size options must be added with the chosen variant. */
   addItem: (product: Product, qty?: number, variant?: ProductVariant) => void
   /** `key` is cartLineKey(item): one line per product option. */
   updateQuantity: (key: string, qty: number) => void
@@ -28,7 +28,7 @@ interface CartContextValue {
   subtotal: number
   totalCount: number
   showToast: (message: string, tone?: 'success' | 'error') => void
-  /** Re-prices the bag against live products. Returns customer-readable change notes (empty = no change). */
+  /** Re-prices the basket against live products. Returns customer-readable change notes (empty = no change). */
   reconcileWithProducts: (products: Product[]) => string[]
 }
 
@@ -87,7 +87,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const addItem = useCallback(
     (product: Product, qty = 1, variant?: ProductVariant) => {
       if (hasVariants(product) && !variant) {
-        showToast(`Choose a flavor or size for ${product.name} first.`, 'error')
+        showToast(`Choose a flavour or size for ${product.name} first.`, 'error')
         return
       }
       const label = variant ? variantLabel(variant) : ''
@@ -98,14 +98,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         return
       }
       const key = lineKey(product.id, variant?.id)
-      // Decide the outcome from the current bag, then update state; toasts stay outside the
+      // Decide the outcome from the current basket, then update state; toasts stay outside the
       // state updater because React may run updaters twice.
       const existing = items.find((i) => cartLineKey(i) === key)
       if (existing) {
         const nextQty = Math.min(stock, existing.quantity + qty)
         if (nextQty === existing.quantity) {
           showToast(
-            `Only ${stock} ${stock === 1 ? 'piece' : 'pieces'} left, and they're all in your cart.`,
+            `Only ${stock} $left, and they're all in your basket.`,
             'error'
           )
           return
@@ -113,7 +113,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         setItems((prev) =>
           prev.map((i) => (cartLineKey(i) === key ? { ...i, quantity: nextQty, maxStock: stock } : i))
         )
-        showToast(`Added another ${displayName} to your cart.`)
+        showToast(`Added another ${displayName} to your basket.`)
         return
       }
       const line: CartItem = {
@@ -131,7 +131,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         line.variantLabel = label
       }
       setItems((prev) => (prev.some((i) => cartLineKey(i) === key) ? prev : [...prev, line]))
-      showToast(`${displayName} added to your cart.`)
+      showToast(`${displayName} added to your basket.`)
     },
     [items, showToast]
   )
@@ -166,9 +166,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           changes.push(`${shownName} is no longer available and was removed.`)
           continue
         }
-        // A bag line saved before this piece had options can't be matched to one of them.
+        // A basket line saved before this item had options can't be matched to one of them.
         if (hasVariants(p) && !item.variantId) {
-          changes.push(`${p.name} now comes in different options. Please choose one again from the shop.`)
+          changes.push(`${p.name} now comes in different options. Please choose one again from the menu.`)
           continue
         }
         const variant = findVariant(p, item.variantId)

@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/adminAuth';
 import { sendMetaTemplateMessage } from '@/lib/whatsapp';
 
 export async function POST(req: NextRequest) {
+  const admin = await requireAdmin(req);
+  if (!admin.ok) {
+    return NextResponse.json({ success: false, error: admin.error }, { status: admin.status });
+  }
+
   try {
     const body = await req.json();
     const {

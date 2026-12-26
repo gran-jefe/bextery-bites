@@ -42,7 +42,7 @@ function toYmdLagos(ms: number): string {
 function couponStatus(c: Coupon, now: number): { label: string; tone: string } {
   if (!c.active) return { label: 'Off', tone: 'bg-neutral-200 text-neutral-800' }
   if (c.endsAt && now > c.endsAt) return { label: 'Expired', tone: 'bg-amber-100 text-amber-900' }
-  return { label: 'Live', tone: 'bg-[#FCEBE7] text-[#BD4935]' }
+  return { label: 'Live', tone: 'bg-[#FDF3F0] text-[#BD4935]' }
 }
 
 export function AdminDiscounts({ products, orders }: Props) {
@@ -198,7 +198,7 @@ export function AdminDiscounts({ products, orders }: Props) {
         <div>
           <h2 className="font-display text-2xl font-bold text-[#4F4140]">Discounts</h2>
           <p className="text-xs text-[#7A5340] leading-relaxed">
-            Discount codes customers type at checkout. To put a single piece on sale, edit it in Inventory.
+            Discount codes customers type at checkout. To put a single item on sale, edit it in Inventory.
           </p>
         </div>
         <button
@@ -236,7 +236,7 @@ export function AdminDiscounts({ products, orders }: Props) {
             <button
               type="button"
               onClick={openNew}
-              className="mt-2 min-h-[44px] px-4 rounded-xl border border-[#BD4935] text-[#BD4935] hover:bg-[#FCEBE7] text-xs font-bold"
+              className="mt-2 min-h-[44px] px-4 rounded-xl border border-[#BD4935] text-[#BD4935] hover:bg-[#FDF3F0] text-xs font-bold"
             >
               Create your first code
             </button>
@@ -297,11 +297,11 @@ export function AdminDiscounts({ products, orders }: Props) {
 
       <section aria-labelledby="sale-heading" className="space-y-3">
         <h3 id="sale-heading" className="text-sm font-bold text-[#4F4140]">
-          Pieces on sale
+          Items on sale
         </h3>
         {onSale.length === 0 ? (
           <p className="text-sm text-[#7A5340] leading-relaxed">
-            Nothing is on sale right now. Open a piece in{' '}
+            Nothing is on sale right now. Open an item in{' '}
             <Link href={sectionHref('inventory')} scroll={false} className="font-semibold text-[#BD4935] underline underline-offset-2">
               Inventory
             </Link>{' '}
@@ -390,7 +390,7 @@ export function AdminDiscounts({ products, orders }: Props) {
                     <label
                       key={t}
                       className={`min-h-[44px] px-3 rounded-xl border text-sm font-semibold flex items-center gap-2 cursor-pointer ${
-                        form.type === t ? 'border-[#BD4935] bg-[#FCEBE7] text-[#BD4935]' : 'border-[#D0B7B2] bg-[#FAF3F1]'
+                        form.type === t ? 'border-[#BD4935] bg-[#FDF3F0] text-[#BD4935]' : 'border-[#D0B7B2] bg-[#FAF3F1]'
                       }`}
                     >
                       <input

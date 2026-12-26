@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
   AlertTriangle,
+  CakeSlice,
+  CalendarDays,
   ExternalLink,
   FileSpreadsheet,
   FolderTree,
@@ -15,7 +17,6 @@ import {
   Receipt,
   Send,
   Settings,
-  Sparkles,
   Tag,
   Wallet,
   X,
@@ -25,6 +26,7 @@ import { BrandLogo } from '@/components/BrandLogo'
 
 export type AdminSection =
   | 'overview'
+  | 'schedule'
   | 'inventory'
   | 'catalog'
   | 'discounts'
@@ -44,22 +46,33 @@ interface SectionDef {
 const NAV_GROUPS: { heading: string | null; items: SectionDef[] }[] = [
   { heading: null, items: [{ id: 'overview', label: 'Overview', icon: LayoutDashboard }] },
   {
-    heading: 'Shop',
+    heading: 'Kitchen',
     items: [
+      { id: 'schedule', label: 'Baking schedule', icon: CalendarDays },
       { id: 'orders', label: 'Orders and sales', icon: Receipt },
-      { id: 'expenses', label: 'Expenses', icon: Wallet },
-      { id: 'reports', label: 'Reports', icon: FileSpreadsheet },
+      { id: 'bespoke', label: 'Custom orders', icon: CakeSlice },
+    ],
+  },
+  {
+    heading: 'Menu',
+    items: [
       { id: 'inventory', label: 'Inventory', icon: Package },
       { id: 'catalog', label: 'Catalogue', icon: FolderTree },
       { id: 'discounts', label: 'Discounts', icon: Tag },
-      { id: 'bespoke', label: 'Custom requests', icon: Sparkles },
+    ],
+  },
+  {
+    heading: 'Money',
+    items: [
+      { id: 'expenses', label: 'Expenses', icon: Wallet },
+      { id: 'reports', label: 'Reports', icon: FileSpreadsheet },
     ],
   },
   {
     heading: 'Marketing',
     items: [{ id: 'broadcast', label: 'WhatsApp Hub', icon: Send }],
   },
-  { heading: 'Settings', items: [{ id: 'settings', label: 'Bank and delivery', icon: Settings } ] },
+  { heading: 'Settings', items: [{ id: 'settings', label: 'Bank, baking and delivery', icon: Settings } ] },
 ]
 
 export const SECTION_LABELS: Record<AdminSection, string> = Object.fromEntries(
@@ -99,7 +112,7 @@ function SidebarContent({ active, badges, refreshing, account, onNavigate, onSig
     <div className="flex h-full flex-col bg-[#3B2F2E] text-[#FAF3F1]">
       <div className="flex items-center justify-between gap-3 px-5 h-16 shrink-0 border-b border-[#5C4B49]">
         <BrandLogo variant="white" className="text-[17px] text-white" />
-        <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#EDE0DC]">Admin</span>
+        <span className="text-xs font-semibold text-[#EDE0DC]">Admin</span>
       </div>
 
       <nav aria-label="Admin" className="flex-1 overflow-y-auto px-3 py-5 space-y-6">

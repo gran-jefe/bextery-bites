@@ -439,7 +439,7 @@ export interface DashboardData {
   allSales: Metric
   /** Expenses falling in the period, spread per day. */
   expenses: Metric
-  /** What the pieces sold in the period cost to make or buy (known cost prices only). */
+  /** What the items sold in the period cost to make or buy (known cost prices only). */
   costOfGoods: Metric
   /** Units sold in the period with no cost price, so their cost is missing from profit. */
   uncostedUnits: number
@@ -529,7 +529,7 @@ export function computeDashboard(
     for (const item of o.items) {
       const isCustom = !item.productId || item.productId === 'custom'
       const key = isCustom ? 'custom' : item.productId
-      const name = isCustom ? 'Custom pieces' : productNames.get(item.productId) ?? item.name
+      const name = isCustom ? 'Custom orders' : productNames.get(item.productId) ?? item.name
       const row = byProduct.get(key) ?? { key, name, units: 0, revenue: 0 }
       row.units += Number(item.quantity) || 0
       row.revenue += (Number(item.price) || 0) * (Number(item.quantity) || 0)
@@ -569,7 +569,7 @@ export function computeDashboard(
   const pipeline = PIPELINE_ORDER.map((status) => ({ status, count: counts.get(status) ?? 0 }))
 
   // Custom cake & dietary requests aren't tied to a sales channel, so only the date filter applies.
-  const byStatus: Record<BespokeStatus, number> = { new: 0, quoted: 0, in_progress: 0, completed: 0 }
+  const byStatus: Record<BespokeStatus, number> = { new: 0, quoted: 0, in_progress: 0, completed: 0, declined: 0 }
   let openValue = 0
   let bespokeTotal = 0
   for (const r of bespoke) {
@@ -577,7 +577,7 @@ export function computeDashboard(
     if (!Number.isFinite(t) || !inWindow(t, range.start, range.end)) continue
     bespokeTotal += 1
     byStatus[r.status] = (byStatus[r.status] ?? 0) + 1
-    if (r.status !== 'completed') openValue += Number(r.estimatedPrice) || 0
+    if (r.status !== 'completed' && r.status !== 'declined') openValue += Number(r.quotedPrice ?? r.estimatedPrice) || 0
   }
 
   // Profit: expenses aren't tied to a channel, so it always uses sales from every channel.
@@ -665,7 +665,7 @@ export function computeAttention(
 ): AttentionData {
   const pending = orders.filter((o) => o.status === 'pending_verification')
   const pendingTimes = pending.map(orderTime).filter((t) => Number.isFinite(t))
-  // Pieces with colour/size options are checked per option: one sold-out colour matters even
+  // Items with flavour/size options are checked per option: one sold-out flavour matters even
   // when the product still has plenty of others.
   const lowStock = products
     .filter((p) => p.active)

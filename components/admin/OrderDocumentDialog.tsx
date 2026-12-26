@@ -152,7 +152,7 @@ export function OrderDocumentDialog({ order, settings, onClose, onNotify }: Prop
                 <label
                   key={k}
                   className={`min-h-[44px] px-3 rounded-xl border text-sm font-semibold flex items-center gap-2 cursor-pointer transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#BD4935] ${
-                    kind === k ? 'border-[#BD4935] bg-[#FCEBE7] text-[#BD4935]' : 'border-[#D0B7B2] text-[#4F4140] hover:border-[#BD4935]'
+                    kind === k ? 'border-[#BD4935] bg-[#FDF3F0] text-[#BD4935]' : 'border-[#D0B7B2] text-[#4F4140] hover:border-[#BD4935]'
                   }`}
                 >
                   <input type="radio" name="doc-kind" value={k} checked={kind === k} onChange={() => setKind(k)} className="sr-only" />

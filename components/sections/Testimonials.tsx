@@ -52,16 +52,13 @@ export default function Testimonials() {
     <section
       ref={sectionRef}
       id="testimonials"
-      className="py-20 px-4 sm:px-6 lg:px-8 bg-brand-cream"
+      className="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 bg-brand-cream"
     >
       <div className="max-w-7xl mx-auto">
         {/* Section Header */}
-        <div className="text-center mb-16">
-          <div className="text-brand-brown font-body text-sm font-medium tracking-widest uppercase mb-4">
-            What Customers Say
-          </div>
-          <h2 className="text-4xl sm:text-5xl lg:text-6xl font-display font-bold text-brand-dark mb-4">
-            Made with love, enjoyed by many
+        <div className="mb-10">
+          <h2 className="text-3xl sm:text-4xl font-display font-bold text-brand-dark">
+            What customers say
           </h2>
         </div>
 
@@ -70,11 +67,11 @@ export default function Testimonials() {
           {testimonials.map((testimonial, idx) => (
             <div
               key={idx}
-              className={`bg-white p-6 rounded-2xl shadow-soft transition-all duration-700 ${
-                isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'
+              className={`bg-white p-6 rounded-2xl border border-brand-rose/60 transition-all duration-200 ${
+                isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
               }`}
               style={{
-                transitionDelay: isVisible ? `${idx * 100}ms` : '0ms',
+                transitionDelay: isVisible ? `${idx * 40}ms` : '0ms',
               }}
             >
               {/* Quote Mark */}
@@ -86,7 +83,7 @@ export default function Testimonials() {
               </p>
 
               {/* Star Rating */}
-              <div className="flex gap-1 mb-4">
+              <div className="flex gap-1 mb-4" role="img" aria-label={`${testimonial.stars} out of 5 stars`}>
                 {Array.from({ length: testimonial.stars }).map((_, idx) => (
                   <Star
                     key={idx}

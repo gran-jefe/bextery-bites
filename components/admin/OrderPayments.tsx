@@ -123,7 +123,7 @@ export function OrderPayments({ order, onRefresh }: Props) {
           <button
             type="button"
             onClick={openForm}
-            className="min-h-[44px] px-3.5 rounded-xl border border-[#BD4935]/40 bg-white hover:bg-[#FCEBE7] text-xs font-bold text-[#BD4935] inline-flex items-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-[#BD4935] outline-none"
+            className="min-h-[44px] px-3.5 rounded-xl border border-[#BD4935]/40 bg-white hover:bg-[#FDF3F0] text-xs font-bold text-[#BD4935] inline-flex items-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-[#BD4935] outline-none"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             Record payment

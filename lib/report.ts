@@ -9,6 +9,7 @@
  * - Expenses covering a month or year are spread evenly over their days.
  * - Everything is dated in Nigeria time (WAT, UTC+1).
  */
+import { formatDay } from './schedule'
 import {
   DAY_MS,
   channelOf,
@@ -82,7 +83,7 @@ export interface ReportInput {
   expenses: Expense[]
   bespoke: BespokeRequest[]
   catalog: Catalog | null
-  /** Private cost prices; without them profit leaves out what the pieces cost. */
+  /** Private cost prices; without them profit leaves out what the items cost. */
   costs?: CostBook
   generatedAt: number
   generatedBy?: string
@@ -98,11 +99,11 @@ export interface ReportSummary {
   averageOrderValue: number
   deliveryFees: number
   expenses: number
-  /** What the pieces sold cost to make or buy (known cost prices only). */
+  /** What the items sold cost to make or buy (known cost prices only). */
   costOfGoods: number
   /** Units sold with no cost price. */
   uncostedUnits: number
-  /** Sales minus cost of pieces sold. */
+  /** Sales minus cost of items sold. */
   grossProfit: number
   /** Gross profit minus expenses. */
   profit: number
@@ -132,9 +133,9 @@ export interface BusinessReport {
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   pending_verification: 'Pending verification',
   payment_confirmed: 'Payment confirmed',
-  processing: 'Processing',
-  dispatched: 'Dispatched',
-  delivered: 'Delivered',
+  processing: 'Baking',
+  dispatched: 'Out for delivery or ready',
+  delivered: 'Completed',
   cancelled: 'Cancelled',
 }
 
@@ -148,7 +149,8 @@ const PAYMENT_LABELS: Record<PaymentMethod, string> = {
 const BESPOKE_LABELS: Record<BespokeStatus, string> = {
   new: 'New',
   quoted: 'Quoted',
-  in_progress: 'In progress',
+  in_progress: 'Confirmed',
+  declined: 'Declined',
   completed: 'Completed',
 }
 
@@ -195,8 +197,8 @@ function makeNamer(products: Product[], catalog: Catalog | null) {
     (p?.collectionId && collections.get(p.collectionId)) || p?.collection || 'No collection'
   return {
     product: (id: string) => byId.get(id),
-    category: (id: string) => (id === 'custom' || !id ? 'Custom pieces' : categoryOf(byId.get(id))),
-    collection: (id: string) => (id === 'custom' || !id ? 'Custom pieces' : collectionOf(byId.get(id))),
+    category: (id: string) => (id === 'custom' || !id ? 'Custom orders' : categoryOf(byId.get(id))),
+    collection: (id: string) => (id === 'custom' || !id ? 'Custom orders' : collectionOf(byId.get(id))),
     categoryOf,
     collectionOf,
   }
@@ -345,12 +347,12 @@ export function buildBusinessReport(input: ReportInput, range: ReportRange): Bus
         ],
         rows: [
           ['Verified sales', naira(sales)],
-          ['Cost of pieces sold', naira(costOfGoods)],
-          ['Gross profit (sales minus cost of pieces)', naira(summary.grossProfit)],
+          ['Cost of items sold', naira(costOfGoods)],
+          ['Gross profit (sales minus cost of items)', naira(summary.grossProfit)],
           ['Expenses counted in this period', naira(spent)],
           [summary.profit < 0 ? 'Loss (after costs and expenses)' : 'Profit (after costs and expenses)', naira(summary.profit)],
           ...(uncostedUnits > 0
-            ? [[`Pieces sold with no cost price (their cost isn't counted)`, count(uncostedUnits)] as ReportCell[]]
+            ? [[`Items sold with no cost price (their cost isn't counted)`, count(uncostedUnits)] as ReportCell[]]
             : []),
         ],
       },
@@ -395,13 +397,13 @@ export function buildBusinessReport(input: ReportInput, range: ReportRange): Bus
         title: 'How figures are counted',
         columns: [{ header: 'Note', width: 100 }],
         rows: [
-          ['An order counts as a sale once its payment is verified: Payment confirmed, Processing, Dispatched or Delivered.'],
+          ['An order counts as a sale once its payment is verified: Payment confirmed, Baking, Out for delivery or ready, or Completed.'],
           ['Pending and cancelled orders are listed on the Orders sheet but never counted as sales.'],
           ['Sales include delivery fees. Product revenue (Sales by product) is price x quantity only.'],
           ['Expenses covering a month or a year are spread evenly over their days, so a period counts only its share.'],
           ['Offline sales are dated by their sale date. Days run midnight to midnight, Nigeria time (WAT).'],
-          ['Cost of pieces sold uses the cost price recorded when each order was paid, or today\'s cost price for older orders.'],
-          ['Profit is verified sales minus the cost of pieces sold minus expenses. Stock still on the shelf isn\'t counted.'],
+          ['Cost of items sold uses the cost price recorded when each order was paid, or today\'s cost price for older orders.'],
+          ['Profit is verified sales minus the cost of items sold minus expenses. Stock still on the shelf isn\'t counted.'],
           ['If ingredient and baking supply purchases are entered as cost prices, don\'t also record them as expenses, or they count twice.'],
         ],
       },
@@ -544,7 +546,7 @@ export function buildBusinessReport(input: ReportInput, range: ReportRange): Bus
           { header: 'Units', width: 8, format: 'number' },
           { header: 'Revenue', width: 14, format: 'naira' },
           { header: 'Share of product revenue', width: 22, format: 'percent' },
-          { header: 'Cost of pieces', width: 14, format: 'naira' },
+          { header: 'Cost of items', width: 14, format: 'naira' },
           { header: 'Profit', width: 14, format: 'naira' },
           { header: 'Margin', width: 9, format: 'percent' },
         ],
@@ -674,9 +676,13 @@ export function buildBusinessReport(input: ReportInput, range: ReportRange): Bus
           { header: 'Date', width: 17, format: 'datetime' },
           { header: 'Customer', width: 22 },
           { header: 'Phone', width: 18 },
-          { header: 'Shape', width: 20 },
-          { header: 'Flavor / Formulation', width: 22 },
+          { header: 'Needed on', width: 14 },
+          { header: 'Cake', width: 20 },
+          { header: 'Flavour', width: 22 },
+          { header: 'Occasion', width: 16 },
+          { header: 'Serves', width: 16 },
           { header: 'Estimate', width: 13, format: 'naira' },
+          { header: 'Agreed price', width: 13, format: 'naira' },
           { header: 'Status', width: 13 },
           { header: 'Notes', width: 40 },
         ],
@@ -684,9 +690,13 @@ export function buildBusinessReport(input: ReportInput, range: ReportRange): Bus
           watDate(Date.parse(r.createdAt)),
           r.customerName,
           r.customerPhone ? formatPhone(r.customerPhone) : '',
-          r.shape,
-          r.beadColour,
+          r.eventDate ? formatDay(r.eventDate) : '',
+          r.cakeType,
+          r.flavor,
+          r.occasion || '',
+          r.servings || '',
           n(r.estimatedPrice),
+          r.quotedPrice ? n(r.quotedPrice) : '',
           BESPOKE_LABELS[r.status] ?? r.status,
           r.notes || '',
         ]),

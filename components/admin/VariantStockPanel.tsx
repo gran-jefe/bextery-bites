@@ -24,7 +24,7 @@ function chipTone(stock: number) {
 }
 
 /**
- * Stock for a product with options, sized for 50+ colours and sizes: a compact chip summary,
+ * Stock for a product with options, sized for many flavours and sizes: a compact chip summary,
  * opening into a grouped grid of +/- tiles with search and a "needs restock" filter.
  */
 export function VariantStockPanel({ product, busyId, onDelta }: Props) {
@@ -37,7 +37,7 @@ export function VariantStockPanel({ product, busyId, onDelta }: Props) {
   const outCount = variants.filter((v) => v.stock <= 0).length
   const lowCount = variants.filter((v) => v.stock > 0 && v.stock <= LOW).length
 
-  // Group by colour so "Gold" sizes sit together; products without colours form one group.
+  // Group by flavour so its sizes sit together; products without flavours form one group.
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase()
     const map = new Map<string, ProductVariant[]>()
@@ -80,7 +80,7 @@ export function VariantStockPanel({ product, busyId, onDelta }: Props) {
           {variants.map((v) => (
             <li
               key={v.id}
-              className={`inline-flex items-center gap-1 h-7 px-2 rounded-md border text-[11px] font-semibold tabular-nums ${chipTone(v.stock)}`}
+              className={`inline-flex items-center gap-1 min-h-7 max-w-full px-2 py-0.5 rounded-md border text-xs font-semibold tabular-nums ${chipTone(v.stock)}`}
             >
               <span className="max-w-[9rem] truncate">{variantLabel(v)}</span>
               <span className="opacity-70">·</span>
@@ -102,7 +102,7 @@ export function VariantStockPanel({ product, busyId, onDelta }: Props) {
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder={hasColors ? 'Find a colour or size' : 'Find a size'}
+                  placeholder={hasColors ? 'Find a flavour or size' : 'Find a size'}
                   className="w-full min-h-[44px] pl-8 pr-3 rounded-lg border border-[#D0B7B2] bg-[#FAF3F1] text-xs"
                 />
               </div>
@@ -138,15 +138,15 @@ export function VariantStockPanel({ product, busyId, onDelta }: Props) {
             groups.map(([color, vs]) => (
               <section key={color || '_'} aria-label={color || 'Sizes'}>
                 {hasColors && (
-                  <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#7A5340]">
-                    {color || 'No colour'} <span className="font-semibold normal-case tracking-normal">· {vs.reduce((n, v) => n + v.stock, 0)} pcs</span>
+                  <h4 className="mb-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[#7A5340]">
+                    {color || 'No flavour'} <span className="font-semibold normal-case tracking-normal">· {vs.reduce((n, v) => n + v.stock, 0)} pcs</span>
                   </h4>
                 )}
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
                   {vs.map((v) => {
                     const busy = busyId === `${product.id}::${v.id}`
                     const label = variantLabel(v)
-                    // Inside a colour group, the size alone is enough.
+                    // Inside a flavour group, the size alone is enough.
                     const short = hasColors && v.size.trim() ? v.size.trim() : label
                     return (
                       <li key={v.id} className={`rounded-lg border p-1.5 ${chipTone(v.stock)}`}>
@@ -158,7 +158,7 @@ export function VariantStockPanel({ product, busyId, onDelta }: Props) {
                             {short}
                           </span>
                           {v.price ? (
-                            <span className="text-[10px] font-semibold opacity-80 tabular-nums">{formatNaira(variantPrice(product, v))}</span>
+                            <span className="text-xs font-semibold opacity-80 tabular-nums">{formatNaira(variantPrice(product, v))}</span>
                           ) : null}
                         </div>
                         <div className="mt-1 flex items-center justify-between">

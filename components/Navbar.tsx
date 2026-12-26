@@ -3,16 +3,18 @@
 import { useState, useEffect } from 'react';
 import { Menu, X, ShoppingBag, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
+import { SectionLink } from '@/components/SectionLink';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { useIsAdmin } from '@/lib/useIsAdmin';
 
 const navLinks = [
-  { label: 'Bestsellers', href: '/#menu' },
-  { label: 'Clinical Nutrition', href: '/#clinical' },
-  { label: 'Our Story', href: '/#about' },
-  { label: 'Track Order', href: '/track' },
+  { label: 'Menu', href: '/#menu' },
+  { label: 'Custom cakes', href: '/custom-order' },
+  { label: 'Clinical bakes', href: '/#clinical' },
+  { label: 'Our story', href: '/#about' },
+  { label: 'Track order', href: '/track' },
 ];
 
 export default function Navbar() {
@@ -31,6 +33,15 @@ export default function Navbar() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMobileMenuOpen]);
+
   // Do not render website navbar on admin dashboard pages
   if (pathname?.startsWith('/admin')) {
     return null;
@@ -45,9 +56,9 @@ export default function Navbar() {
   return (
     <>
       <nav
-        className={`fixed top-0 left-0 right-0 w-full z-50 transition-all duration-300 ${
+        className={`fixed top-0 left-0 right-0 w-full z-50 transition-colors duration-200 ${
           isScrolled || isSubPage
-            ? 'bg-brand-cream/95 backdrop-blur-md shadow-soft border-b border-brand-rose/20'
+            ? 'bg-brand-cream border-b border-brand-rose/60'
             : 'bg-transparent'
         }`}
       >
@@ -73,26 +84,23 @@ export default function Navbar() {
             {/* Desktop Navigation */}
             <div className="hidden lg:flex items-center gap-7">
               {navLinks.map((link) => (
-                <Link
+                <SectionLink
                   key={link.href}
                   href={link.href}
-                  className="font-body text-xs font-semibold text-brand-dark uppercase tracking-wider hover:text-brand-red transition-colors"
+                  className="inline-flex items-center min-h-[44px] font-body text-sm font-semibold text-brand-dark hover:text-brand-red transition-colors"
                 >
                   {link.label}
-                </Link>
+                </SectionLink>
               ))}
             </div>
 
             {/* Right side CTAs */}
-            <div className="hidden md:flex items-center gap-3">
-              <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-100/80 px-3 py-1 rounded-full border border-emerald-300">
-                100% Halal &amp; Tayyib
-              </span>
+            <div className="hidden lg:flex items-center gap-3">
 
               {isAdmin && (
                 <Link
                   href="/admin"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-brand-rose bg-white text-brand-dark hover:border-brand-red hover:text-brand-red text-xs font-semibold transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-full border border-brand-rose bg-white text-brand-dark hover:border-brand-red hover:text-brand-red text-xs font-semibold transition-colors"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-brand-red" />
                   Admin
@@ -103,12 +111,12 @@ export default function Navbar() {
                 type="button"
                 onClick={() => setDrawerOpen(true)}
                 aria-label={`Open order basket${totalCount > 0 ? `, ${totalCount} items` : ''}`}
-                className="relative inline-flex items-center gap-2 px-5 py-2.5 bg-brand-red text-white text-xs font-semibold uppercase tracking-wider rounded-full hover:bg-brand-brown transition-all shadow-sm cursor-pointer min-h-[44px]"
+                className="relative inline-flex items-center gap-2 px-5 py-2.5 bg-brand-red text-white text-sm font-semibold rounded-full hover:bg-[#3B2F2E] transition-colors cursor-pointer min-h-[44px]"
               >
                 <ShoppingBag className="w-4 h-4" />
                 <span>Basket</span>
                 {totalCount > 0 && (
-                  <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-white text-brand-red text-[11px] font-bold inline-flex items-center justify-center tabular-nums">
+                  <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-white text-brand-red text-xs font-bold inline-flex items-center justify-center tabular-nums">
                     {totalCount}
                   </span>
                 )}
@@ -116,7 +124,7 @@ export default function Navbar() {
             </div>
 
             {/* Mobile Right Controls: Basket + Menu Toggle */}
-            <div className="flex md:hidden items-center gap-2">
+            <div className="flex lg:hidden items-center gap-2">
               <button
                 type="button"
                 onClick={() => setDrawerOpen(true)}
@@ -125,7 +133,7 @@ export default function Navbar() {
               >
                 <ShoppingBag className="w-4 h-4" />
                 {totalCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-brand-dark text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                  <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-brand-dark text-white text-xs font-bold flex items-center justify-center tabular-nums">
                     {totalCount}
                   </span>
                 )}
@@ -135,7 +143,8 @@ export default function Navbar() {
                 type="button"
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
                 className="min-w-[44px] min-h-[44px] flex items-center justify-center text-brand-dark hover:text-brand-red transition-colors"
-                aria-label="Toggle menu"
+                aria-label={isMobileMenuOpen ? 'Close menu' : 'Open menu'}
+                aria-expanded={isMobileMenuOpen}
               >
                 {isMobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
               </button>
@@ -146,44 +155,41 @@ export default function Navbar() {
 
       {/* Mobile Menu Drawer */}
       {isMobileMenuOpen && (
-        <div className="fixed inset-0 top-20 z-40 bg-brand-cream md:hidden">
+        <div className="fixed inset-0 top-20 z-40 bg-brand-cream lg:hidden overflow-y-auto">
           <div className="p-6 space-y-6">
             <div className="flex flex-col gap-4">
               {navLinks.map((link) => (
-                <Link
+                <SectionLink
                   key={link.href}
                   href={link.href}
                   onClick={handleNavClick}
-                  className="font-body text-base font-medium text-brand-dark uppercase tracking-wide hover:text-brand-red transition-colors block py-1"
+                  className="font-body text-lg font-medium text-brand-dark hover:text-brand-red transition-colors flex items-center min-h-[44px]"
                 >
                   {link.label}
-                </Link>
+                </SectionLink>
               ))}
               {isAdmin && (
                 <Link
                   href="/admin"
                   onClick={handleNavClick}
-                  className="font-body text-base font-semibold text-brand-red uppercase tracking-wide flex items-center gap-2 py-1"
+                  className="font-body text-lg font-semibold text-brand-red flex items-center gap-2 min-h-[44px]"
                 >
                   <ShieldCheck className="w-4 h-4" />
-                  Admin Dashboard
+                  Admin
                 </Link>
               )}
             </div>
             <div className="pt-2 space-y-3">
-              <span className="inline-block text-[11px] font-semibold text-emerald-800 bg-emerald-100 px-3 py-1 rounded-full border border-emerald-300">
-                100% Halal &amp; Pure (Tayyib)
-              </span>
               <button
                 type="button"
                 onClick={() => {
                   handleNavClick();
                   setDrawerOpen(true);
                 }}
-                className="w-full min-h-[48px] text-center px-6 py-3 bg-brand-red text-white font-body font-semibold rounded-full hover:bg-brand-brown transition-colors text-sm uppercase tracking-wider flex items-center justify-center gap-2"
+                className="w-full min-h-[48px] text-center px-6 py-3 bg-brand-red text-white font-body font-semibold rounded-full hover:bg-brand-brown transition-colors text-sm flex items-center justify-center gap-2"
               >
                 <ShoppingBag className="w-4 h-4" />
-                View Basket ({totalCount})
+                View basket ({totalCount})
               </button>
             </div>
           </div>

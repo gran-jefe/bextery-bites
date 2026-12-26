@@ -55,7 +55,7 @@ export function parseSizes(text: string): { sizes: string[]; error: string } {
  * Adds a set of sizes in one go, each with its own price. Sizes don't have to follow on from
  * each other (31, 32, 34, 36 is fine) and prices don't have to rise by a fixed amount: every
  * size's price can be typed in. "Fill prices" is just a shortcut for steady increases.
- * Optional colours multiply it: 3 colours × 5 sizes = 15 options, all editable afterwards.
+ * Optional flavours multiply it: 3 flavours × 5 sizes = 15 options, all editable afterwards.
  */
 export function SizeRangeGenerator({ basePrice, sizeLabel, onGenerate }: Props) {
   const [open, setOpen] = useState(false)
@@ -130,7 +130,7 @@ export function SizeRangeGenerator({ basePrice, sizeLabel, onGenerate }: Props) 
                 setSizesText(e.target.value)
                 setError('')
               }}
-              placeholder="e.g. 31, 32, 34, 36, 40"
+              placeholder="e.g. Bento, 6-inch, 8-inch"
               aria-describedby="gen-sizes-hint"
               className={field.replace(' tabular-nums', '')}
             />
@@ -165,13 +165,13 @@ export function SizeRangeGenerator({ basePrice, sizeLabel, onGenerate }: Props) 
               {sizes.length > 1 && (
                 <div className="flex flex-wrap items-end gap-2 pt-1">
                   <div className="w-28">
-                    <label htmlFor="gen-fill-start" className="block text-[11px] font-semibold text-[#7A5340] mb-1">
+                    <label htmlFor="gen-fill-start" className="block text-xs font-semibold text-[#7A5340] mb-1">
                       Smallest size (₦)
                     </label>
                     <input id="gen-fill-start" type="number" inputMode="numeric" value={fillStart} placeholder={basePrice || '5000'} onChange={(e) => setFillStart(e.target.value)} className={field} />
                   </div>
                   <div className="w-28">
-                    <label htmlFor="gen-fill-step" className="block text-[11px] font-semibold text-[#7A5340] mb-1">
+                    <label htmlFor="gen-fill-step" className="block text-xs font-semibold text-[#7A5340] mb-1">
                       + each size (₦)
                     </label>
                     <input id="gen-fill-step" type="number" inputMode="numeric" min="0" value={fillStep} placeholder="200" onChange={(e) => setFillStep(e.target.value)} className={field} />
@@ -194,20 +194,20 @@ export function SizeRangeGenerator({ basePrice, sizeLabel, onGenerate }: Props) 
               <input id="gen-stock" type="number" inputMode="numeric" min="0" value={stock} onChange={(e) => setStock(e.target.value)} className={field} />
             </div>
             <div className="col-span-2">
-              <label htmlFor="gen-colours" className="block text-xs font-semibold mb-1">Colours (optional)</label>
+              <label htmlFor="gen-colours" className="block text-xs font-semibold mb-1">Flavours (optional)</label>
               <input
                 id="gen-colours"
                 type="text"
                 value={colours}
                 onChange={(e) => setColours(e.target.value)}
-                placeholder="e.g. Red & Gold, White Pearl"
+                placeholder="e.g. Red velvet, Chocolate fudge"
                 aria-describedby="gen-colours-hint"
                 className={field.replace(' tabular-nums', '')}
               />
             </div>
           </div>
           <p id="gen-colours-hint" className="-mt-1 text-xs text-[#7A5340]">
-            Separate colours with commas. Each colour gets every size.
+            Separate flavours with commas. Each flavour gets every size.
           </p>
 
           {sizes.length > 0 && !sizesError && (
@@ -223,7 +223,7 @@ export function SizeRangeGenerator({ basePrice, sizeLabel, onGenerate }: Props) 
                   )}
                 </>
               )}
-              {colourList.length > 0 && <> in {colourList.length} {colourList.length === 1 ? 'colour' : 'colours'}</>}.
+              {colourList.length > 0 && <> in {colourList.length} {colourList.length === 1 ? 'flavour' : 'flavours'}</>}.
             </p>
           )}
           {error && (
